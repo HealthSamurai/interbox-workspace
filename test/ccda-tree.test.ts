@@ -63,3 +63,9 @@ test("a document that writes its elements with a prefix has each section's narra
   expect(json).toContain(`"-content":"<cda:content ID=\\"p1\\">Asthma</cda:content>"`);
   expect(json).toContain(`"-content":"<cda:content ID=\\"p2\\">Pneumonia</cda:content>"`);
 });
+
+test("a text node over the parser's default limit of 10 MB is read", async () => {
+  const title = "x".repeat(10 * 1024 * 1024 + 1);
+  const tree = await cdaDocument(document(`<title>${title}</title>`));
+  expect((tree["title"] as { "-content": string })["-content"]).toHaveLength(title.length);
+});

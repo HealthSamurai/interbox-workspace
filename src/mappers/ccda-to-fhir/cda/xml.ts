@@ -17,7 +17,7 @@ export interface XElement {
 export type XChild = XElement | string;
 
 const BOM = 0xfeff;
-const CLINICAL_DOCUMENT = { namespaces: { h: "urn:hl7-org:v3" }, root: "h:ClinicalDocument" };
+const CLINICAL_DOCUMENT = { namespaces: { h: "urn:hl7-org:v3" }, root: "h:ClinicalDocument", huge: true };
 const TEXT_START = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:[^\s<>/!?:"'=]+:)?text(?=[\s/>])/g;
 
 /** The document's text without a byte order mark and with Unix line ends, which is what every offset below counts in. */
