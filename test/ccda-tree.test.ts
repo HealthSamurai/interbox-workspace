@@ -45,3 +45,21 @@ test("a reference to the narrative is replaced by the text it points at", async 
   );
   expect(JSON.stringify(tree)).toContain(`"originalText":{"-content":"Asthma"`);
 });
+
+test.each([
+  ["another root element", `<Bundle xmlns="http://hl7.org/fhir"/>`],
+  ["a ClinicalDocument outside the HL7 v3 namespace", `<ClinicalDocument/>`],
+])("%s fails as parse/unexpected_root", async (_case, xml) => {
+  await expect(cdaDocument(xml)).rejects.toMatchObject({ kind: "parse/unexpected_root" });
+});
+
+test("a document that writes its elements with a prefix has each section's narrative cut at its own closing tag", async () => {
+  const section = (id: string, word: string): string =>
+    `<cda:component><cda:section><cda:text><cda:content ID="${id}">${word}</cda:content></cda:text></cda:section></cda:component>`;
+  const tree = await cdaDocument(
+    `<cda:ClinicalDocument xmlns:cda="urn:hl7-org:v3"><cda:component><cda:structuredBody>${section("p1", "Asthma")}${section("p2", "Pneumonia")}</cda:structuredBody></cda:component></cda:ClinicalDocument>`,
+  );
+  const json = JSON.stringify(tree);
+  expect(json).toContain(`"-content":"<cda:content ID=\\"p1\\">Asthma</cda:content>"`);
+  expect(json).toContain(`"-content":"<cda:content ID=\\"p2\\">Pneumonia</cda:content>"`);
+});

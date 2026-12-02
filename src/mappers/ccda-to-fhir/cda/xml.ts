@@ -17,6 +17,7 @@ export interface XElement {
 export type XChild = XElement | string;
 
 const BOM = 0xfeff;
+const CLINICAL_DOCUMENT = { namespaces: { h: "urn:hl7-org:v3" }, root: "h:ClinicalDocument" };
 const TEXT_START = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:[^\s<>/!?:"'=]+:)?text(?=[\s/>])/g;
 
 /** The document's text without a byte order mark and with Unix line ends, which is what every offset below counts in. */
@@ -45,7 +46,7 @@ function built(element: XmlElement, counter: { texts: number }): XElement {
 
 /** The document as plain elements. Each `text` element carries its ordinal among the document's `text` elements. */
 export function xmlTree(source: string): Promise<XElement> {
-  return readXml(source, {}, (root) => built(root, { texts: 0 }));
+  return readXml(source, CLINICAL_DOCUMENT, (root) => built(root, { texts: 0 }));
 }
 
 /** Where each `text` element starts in the source, in document order, so a section's narrative can be cut out as written. */

@@ -22,6 +22,7 @@ const XSI = "http://www.w3.org/2001/XMLSchema-instance";
 const SDTC = "urn:hl7-org:sdtc";
 const WADO = "wado?requestType=WADO";
 const TEMPLATE_MARK = "#";
+const TAG_NAME = /[^\s/>]+/y;
 const SECTIONS_WITH_COMPONENTS = new Set([
   "FunctionalStatusSectionV2",
   "MentalStatusSectionV2",
@@ -76,9 +77,11 @@ function referenced(reference: XElement, reading: Reading): string {
 function narrative(text: XElement, reading: Reading): string {
   const offset = text.textOrdinal === undefined ? undefined : reading.offsets[text.textOrdinal];
   if (offset === undefined) throw new Error("a section's text element was not found in the source");
+  TAG_NAME.lastIndex = offset + 1;
+  const tag = TAG_NAME.exec(reading.source)?.[0] ?? "text";
   const start = reading.source.indexOf(">", offset) + 1;
-  const end = reading.source.indexOf("</text>", start);
-  if (end < 0) throw new Error("a section's text has no closing </text> after it");
+  const end = reading.source.indexOf(`</${tag}>`, start);
+  if (end < 0) throw new Error(`a section's text has no closing </${tag}> after it`);
   return reading.source.slice(start, end);
 }
 
@@ -256,7 +259,6 @@ export async function cdaDocument(text: string): Promise<CdaNode> {
   const reading: Reading = { source, offsets: textStartOffsets(source), ids: new Map() };
   const [first] = items([root], undefined, reading);
   if (first === undefined || typeof first === "string") throw new Error("the document has no root element");
-  if (first[0] !== "ClinicalDocument") return {};
   const tree = withTypes(["ClinicalDocument"], collapsed(templated(first[1]), []));
   return isNode(tree) ? tree : {};
 }
