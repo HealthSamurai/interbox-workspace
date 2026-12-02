@@ -8,14 +8,24 @@ const SAFE_TAGS = new Set(
 const TABLE_CHILDREN = new Set(["caption", "col", "colgroup", "thead", "tfoot", "tbody", "tr"]);
 const SAFE_ATTRS = new Set(
   (
-    "xml:lang xmlns class id title xml:space style onclick ondblclick onkeydown onkeypress onkeyup onmousedown onmousemove onmouseout onmouseover onmouseup abbr accept " +
+    "xml:lang xmlns class id title xml:space style abbr accept " +
     "accept-charset accesskey action align alt archive axis border cellpadding cellspacing char charoff charset checked cite classid codebase codetype cols " +
     "colspan content coords data datetime declare defer dir disabled enctype for frame headers height href hreflang http-equiv ismap label lang longdesc " +
-    "maxlength media method multiple name nohref onblur onchange onfocus onload onreset onselect onsubmit onunload profile readonly rel rev " +
+    "maxlength media method multiple name nohref profile readonly rel rev " +
     "rows rowspan rules scheme scope selected shape size span src standby summary tabindex type usemap valign value valuetype width"
   ).split(" "),
 );
 const ESCAPED: Record<string, string> = { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" };
+const URL_ATTRS = new Set(["href", "src", "cite", "longdesc", "usemap", "profile", "action", "codebase", "classid", "data", "archive"]);
+const SCHEME = /^([a-z][a-z0-9+.-]*):/;
+const SAFE_SCHEMES = new Set(["http", "https", "mailto"]);
+
+const escaped = (text: string): string => text.replace(/[<>&"']/g, (char) => ESCAPED[char]!);
+
+function safeUrl(value: string): boolean {
+  const scheme = SCHEME.exec(value.replace(/[\u0000-\u0020]/g, "").toLowerCase())?.[1];
+  return scheme === undefined || SAFE_SCHEMES.has(scheme);
+}
 
 interface Clean {
   readonly tag: string;
@@ -27,7 +37,7 @@ function cleanAttrs(element: XmlFragment): (readonly [string, string])[] {
   const cell = element.tag === "td" || element.tag === "th";
   const lowered = new Map<string, string>();
   for (const [name, value] of [...element.attrs].reverse()) lowered.set((name.includes("/") ? name.slice(name.indexOf("/") + 1) : name).toLowerCase(), value);
-  return [...lowered].filter(([name]) => SAFE_ATTRS.has(name) && !(cell && name === "colspan"));
+  return [...lowered].filter(([name, value]) => SAFE_ATTRS.has(name) && !(cell && name === "colspan") && (!URL_ATTRS.has(name) || safeUrl(value)));
 }
 
 function cleanChildren(children: readonly (XmlFragment | string)[]): (Clean | string)[] {
@@ -35,7 +45,7 @@ function cleanChildren(children: readonly (XmlFragment | string)[]): (Clean | st
 }
 
 function cleanNode(node: XmlFragment | string): (Clean | string)[] {
-  if (typeof node === "string") return [node.replace(/[<>&"']/g, (char) => ESCAPED[char]!)];
+  if (typeof node === "string") return [escaped(node)];
   if (node.tag === "table") {
     const allowed = node.content.filter((child) => typeof child !== "string" && TABLE_CHILDREN.has(child.tag));
     return [{ tag: node.tag, attrs: cleanAttrs(node), content: cleanChildren(allowed) }];
@@ -48,7 +58,7 @@ function cleanNode(node: XmlFragment | string): (Clean | string)[] {
 
 function emitted(node: Clean | string): string {
   if (typeof node === "string") return `${node}\n`;
-  const attrs = node.attrs.map(([name, value]) => ` ${name}='${value}'`).join("");
+  const attrs = node.attrs.map(([name, value]) => ` ${name}='${escaped(value)}'`).join("");
   return `<${node.tag}${attrs}>\n${node.content.map(emitted).join("")}</${node.tag}>\n`;
 }
 
