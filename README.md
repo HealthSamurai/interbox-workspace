@@ -59,8 +59,8 @@ curl -X POST -H 'Content-Type: application/xml' --data-binary @document.xml http
 The mappings are TypeScript, in `src/mappers/ccda-to-fhir/`:
 `rules/rules.ts` says which element of a document goes to which field of which
 resource, one line a field, and `rules/engine.ts` applies them. `VALID_FHIR` in
-the pipeline repairs what would not be valid FHIR R4, and each unit records the
-repairs made to it. A resource is stored under `<document hash>-<id>`, so the
+the pipeline repairs what would not be valid FHIR R4, and each unit counts the
+repairs made to it by kind. A resource is stored under `<document hash>-<id>`, so the
 same document sent twice updates the same resources.
 
 ## Edit pipelines from the dashboard
