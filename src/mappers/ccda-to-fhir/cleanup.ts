@@ -2,11 +2,8 @@ import { EXTENSION_URL } from "./datatypes/codes.ts";
 import { cleanXhtml } from "./narrative/xhtml.ts";
 import type { Tree, Value } from "./rules/types.ts";
 import { isBlank } from "./text.ts";
+import { given, isList, isNil, isTree } from "./value.ts";
 
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
-const given = (value: Value): boolean => !isNil(value) && value !== false;
 const EXTENSION_PREFIX = "ext/";
 
 /** The value without what holds nothing: blank text, and lists and objects left empty. Nothing when nothing is left. */

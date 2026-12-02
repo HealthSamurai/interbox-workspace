@@ -1,12 +1,8 @@
 import { sequence } from "../rules/engine.ts";
 import type { Tree, Value } from "../rules/types.ts";
 import { SCHEMA, type Field } from "./schema.ts";
+import { get, given, isList, isNil, isTree } from "../value.ts";
 
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
-const given = (value: Value): boolean => !isNil(value) && value !== false;
-const get = (tree: Value, key: string): Value => (isTree(tree) && Object.hasOwn(tree, key) ? tree[key] : null);
 const isExtensionKey = (key: string): boolean => key.startsWith("ext/");
 const isField = (value: Field[string] | undefined): value is Field => typeof value === "object" && value !== null && !Array.isArray(value);
 

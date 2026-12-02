@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { isBlank as isBlankText } from "../text.ts";
 import type { Pattern, Rule, Step, Translation, Tree, Value } from "./types.ts";
+import { given, isList, isNil, isTree, uuidOf } from "../value.ts";
 
 /** What a rule answers when it has nothing to write, so the field is left as it was. */
 const NOTHING = Symbol("nothing");
@@ -23,10 +23,6 @@ export function sequence<T extends Value>(items: readonly T[]): readonly T[] {
 }
 
 export const isSequence = (value: Value): boolean => Array.isArray(value) && appended.has(value);
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
-const given = (value: Value): boolean => !isNil(value) && value !== false;
 const has = (tree: Value, key: string): boolean => isTree(tree) && Object.hasOwn(tree, key);
 
 function get(from: Value, key: Step | null | undefined): Value {
@@ -309,11 +305,6 @@ const filledAt = (acc: Value, path: readonly Step[] | undefined): boolean => has
 function holds(value: Value, expected: Value): boolean {
   if (isTree(value) && isTree(expected)) return Object.entries(expected).every(([key, item]) => has(value, key) && same(value[key], item));
   return same(value, expected);
-}
-
-function uuidOf(seed: string): string {
-  const hex = createHash("md5").update(seed).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 /** The id of a resource whose element carries none: the same for the same place in the same kind of document. */

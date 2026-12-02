@@ -1,4 +1,5 @@
 import type { Tree, Value } from "./rules/types.ts";
+import { get, given, isList, isNil, isTree } from "./value.ts";
 
 /** One change made to a resource so that it is valid FHIR R4. */
 export interface Repair {
@@ -17,11 +18,6 @@ const ESCAPED: Record<string, string> = { "<": "&lt;", ">": "&gt;", "&": "&amp;"
 const DATE_CHARS = 10;
 const DATE = /^(\d{4})-(\d{2})(?:-(\d{2})(T.*)?)?$/;
 
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
-const given = (value: Value): boolean => !isNil(value) && value !== false;
-const get = (tree: Value, key: string): Value => (isTree(tree) && Object.hasOwn(tree, key) ? tree[key] : null);
 const items = (value: Value): readonly Value[] => (isList(value) ? value : []);
 const without = (tree: Tree, key: string): Tree => Object.fromEntries(Object.entries(tree).filter(([own]) => own !== key));
 

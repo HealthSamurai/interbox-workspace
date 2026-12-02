@@ -2,11 +2,7 @@ import { isTemplateKey, templateKey, templateOf, type CdaNode } from "../cda/tre
 import { mapped, sequence } from "./engine.ts";
 import { DEFAULT_SECTION, HEADER, SECTIONS } from "./rules.ts";
 import type { Step, Tree, Value } from "./types.ts";
-
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const given = (value: Value): boolean => value !== null && value !== undefined && value !== false;
-const get = (tree: Value, key: string): Value => (isTree(tree) && Object.hasOwn(tree, key) ? tree[key] : null);
+import { get, given, isList, isTree } from "../value.ts";
 
 type Replacement = (node: Value) => Value;
 

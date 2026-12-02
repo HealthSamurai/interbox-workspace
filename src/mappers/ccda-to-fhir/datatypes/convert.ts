@@ -2,6 +2,7 @@ import { sequence } from "../rules/engine.ts";
 import { isBlank, trimmed as withoutEdges } from "../text.ts";
 import type { Tree, Value } from "../rules/types.ts";
 import { ADDRESS_USE, CODE_SYSTEM_URL, NAME_USE, OID_URL, SUFFIX_QUALIFIERS, TELECOM_SYSTEM, TELECOM_USE } from "./codes.ts";
+import { get, given, isList, isNil, isTree } from "../value.ts";
 
 /** A value that cannot be read as the type its field takes. The field is then left out. */
 export class Unconvertible extends Error {}
@@ -16,12 +17,7 @@ const FLOATING = /^([-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?)(M)?$/;
 const TOKEN_END = /[\s,()[\]{}";]/;
 const COMPARATOR = />=|<=|<|>/;
 
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
 /** What the source counts as a value: anything but a missing one and `false`. An empty string counts. */
-const given = (value: Value): boolean => !isNil(value) && value !== false;
-const get = (tree: Value, key: string): Value => (isTree(tree) && Object.hasOwn(tree, key) ? tree[key] : null);
 const at = (node: Value, ...path: string[]): Value => path.reduce<Value>((found, key) => get(found, key), node);
 const or = (...values: Value[]): Value => values.find(given) ?? values[values.length - 1] ?? null;
 const items = (value: Value): readonly Value[] => (isList(value) ? value : []);

@@ -1,15 +1,10 @@
-import { createHash } from "node:crypto";
 import { withoutBlanks } from "./cleanup.ts";
 import { SCHEMA, type Field } from "./fhir/schema.ts";
 import { isReferenceOnly } from "./fhir/types.ts";
 import { isSequence, same } from "./rules/engine.ts";
 import type { Tree, Value } from "./rules/types.ts";
+import { get, given, isList, isNil, isTree, uuidOf } from "./value.ts";
 
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
-const given = (value: Value): boolean => !isNil(value) && value !== false;
-const get = (tree: Value, key: string): Value => (isTree(tree) && Object.hasOwn(tree, key) ? tree[key] : null);
 const shown = (value: Value): string => (isNil(value) ? "" : String(value));
 const items = (value: Value): readonly Value[] => (isList(value) ? value : []);
 
@@ -23,11 +18,6 @@ const MERGED_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
 type Flat = Record<string, Record<string, Value>>;
 type Survivors = Record<string, Record<string, Value>>;
-
-function uuidOf(seed: string): string {
-  const hex = createHash("md5").update(seed).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-}
 
 /** The items of a list once each, in the order they first come. */
 function distinct(all: readonly Value[]): Value[] {

@@ -1,12 +1,8 @@
-import type { Tree, Value } from "../rules/types.ts";
+import type { Value } from "../rules/types.ts";
 import { withFhirTypes } from "./types.ts";
+import { given, isList, isNil, isTree } from "../value.ts";
 
 const PRIMITIVES = new Set(["string", "integer", "decimal", "boolean", "date", "dateTime", "time", "instant", "uri", "oid", "uuid", "code", "id"]);
-
-const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
-const isTree = (value: Value): value is Tree => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNil = (value: Value): value is null | undefined => value === null || value === undefined;
-const given = (value: Value): boolean => !isNil(value) && value !== false;
 
 /** The end of a field that takes one of several types, such as `value` and `Quantity`: a primitive type starts with a capital there. */
 const suffix = (type: string): string => (PRIMITIVES.has(type) ? `${type[0]?.toUpperCase() ?? ""}${type.slice(1)}` : type);
