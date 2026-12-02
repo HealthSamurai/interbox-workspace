@@ -19,7 +19,6 @@ const OLD_VITALS_ORGANIZER = "2.16.840.1.113883.10.20.1.35";
 const OLD_OBSERVATION = templateKey("2.16.840.1.113883.10.20.1.31");
 const OLD_CONCERN_ACT = "2.16.840.1.113883.10.20.1.27";
 
-/** Templates of C32, the predecessor of C-CDA, read as the C-CDA templates that took their place. */
 const C32_TEMPLATES: readonly (readonly [readonly string[], Replacement])[] = [
   [[templateKey("ResultsSectionentriesoptionalV3"), entry(OLD_ORGANIZER), "*", "component", "*"], renamed(OLD_OBSERVATION, templateKey("ResultObservationV3"))],
   [[templateKey("ResultsSectionentriesoptionalV3")], renamed(entry(OLD_ORGANIZER), entry("ResultOrganizerV3"))],

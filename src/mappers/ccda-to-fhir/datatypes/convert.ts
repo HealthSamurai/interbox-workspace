@@ -17,7 +17,6 @@ const FLOATING = /^([-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?)(M)?$/;
 const TOKEN_END = /[\s,()[\]{}";]/;
 const COMPARATOR = />=|<=|<|>/;
 
-/** What the source counts as a value: anything but a missing one and `false`. An empty string counts. */
 const at = (node: Value, ...path: string[]): Value => path.reduce<Value>((found, key) => get(found, key), node);
 const or = (...values: Value[]): Value => values.find(given) ?? values[values.length - 1] ?? null;
 const items = (value: Value): readonly Value[] => (isList(value) ? value : []);
@@ -61,10 +60,7 @@ function literalNumber(token: string): number | undefined {
   return floating ? Number(floating[1]) : undefined;
 }
 
-/**
- * The value of a quantity as the source reads it: the first word of the text, as a number where it is written as one.
- * A leading zero makes it octal, and a word that starts as a number and is not one is refused.
- */
+// INTEGER reads a leading zero as octal and refuses a word that starts as a number and is not one, as the Aidbox module did.
 function looseValue(text: Value): Value {
   if (isNil(text)) return null;
   if (typeof text !== "string") throw new Unconvertible("a value is not text");
@@ -113,7 +109,6 @@ export function dateOf(stamp: Value): Value {
   return null;
 }
 
-/** The date of a timestamp, or of the start of an interval when it has one, else of its end. */
 function date(node: Value): Value {
   const bound = or(at(node, "low", "-value"), at(node, "high", "-value"));
   if (given(or(get(node, "-nullFlavor"), at(node, "low", "-nullFlavor"), at(node, "high", "-nullFlavor")))) return null;
@@ -229,7 +224,6 @@ function bound(node: Value, high: boolean): Value {
 
 const namesItsType = new WeakSet<object>();
 
-/** An interval of quantities as a range, or as one quantity when it gives a value and no bounds; the answer says which, as `{ Range }` or `{ Quantity }`. */
 function rangeOrQuantity(node: Value): Value {
   const low = get(node, "low");
   const high = get(node, "high");
@@ -246,7 +240,6 @@ function rangeOrQuantity(node: Value): Value {
 
 const realBound = (node: Value): Value => (given(get(node, "-value")) ? { value: decimal(get(node, "-value")) } : null);
 
-/** The FHIR system of a code system or an identifier root. One the tables do not name is written as `urn:oid:` and the OID. */
 function systemOf(oid: Value): string {
   const known = typeof oid === "string" ? (Object.hasOwn(CODE_SYSTEM_URL, oid) ? CODE_SYSTEM_URL[oid] : Object.hasOwn(OID_URL, oid) ? OID_URL[oid] : undefined) : undefined;
   return known ?? `urn:oid:${shown(oid)}`;
@@ -316,7 +309,6 @@ function contactPoint(node: Value): Value {
   };
 }
 
-/** The reference range of a lab result, read from the type its value declares. */
 function referenceRange(node: Value): Value {
   const value = at(node, "observationRange", "value");
   const type = get(value, "-xsi:type");
@@ -337,7 +329,7 @@ const refused: Conversion = () => {
   throw new Unconvertible("a value that is not converted");
 };
 
-/** What each C-CDA data type converts to. Where a field takes one of several types, the first here that it allows and that gives a value is taken. */
+// Order matters: a field of several types takes the first entry it allows that gives a value (test/ccda-datatypes.test.ts).
 const CONVERSIONS: Readonly<Record<string, readonly (readonly [string, Conversion])[]>> = {
   CE: [["CodeableConcept", codeableConcept], ["Coding", firstCoding]],
   CD: [["CodeableConcept", codeableConcept], ["Coding", firstCoding], ["code", code]],
@@ -386,7 +378,6 @@ const CONVERSIONS: Readonly<Record<string, readonly (readonly [string, Conversio
   ANY: [["CodeableConcept", codeableConcept]],
 };
 
-/** What a value with no C-CDA type converts to: an attribute, a constant, or an element the type table does not know. */
 const UNTYPED: readonly (readonly [string, Conversion])[] = [
   ["string", (node) => or(get(node, "-content"), get(node, "-value"), get(node, "value"), get(node, "fhir/value"), get(node, "-nullFlavor"))],
   ["CodeableConcept", codeableConcept],

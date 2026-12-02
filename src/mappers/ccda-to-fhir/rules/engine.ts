@@ -2,7 +2,6 @@ import { isBlank as isBlankText } from "../text.ts";
 import type { Pattern, Rule, Step, Translation, Tree, Value } from "./types.ts";
 import { given, isList, isNil, isTree, uuidOf } from "../value.ts";
 
-/** What a rule answers when it has nothing to write, so the field is left as it was. */
 const NOTHING = Symbol("nothing");
 type Written = Value | typeof NOTHING;
 
@@ -99,7 +98,6 @@ function matches(value: Value, pattern: Value): boolean {
   return same(pattern, value);
 }
 
-/** Like `matches`, but a list in the pattern asks only that some item of the value match its first item. */
 function matchesLoosely(value: Value, pattern: Value): boolean {
   if (isTree(pattern)) return isTree(value) && Object.entries(pattern).every(([key, expected]) => matchesLoosely(get(value, key), expected));
   if (isList(pattern) && !isSequence(pattern) && pattern.length > 0) return items(value).some((item) => matches(item, pattern[0]));
@@ -139,7 +137,6 @@ function translated(value: Value, table: Translation): Written {
   return given(table.merge) && isTree(found) && isTree(table.merge) ? { ...found, ...table.merge } : found;
 }
 
-/** How many `*` a step that means "every item" is written with, or 0 for any other step. */
 const everyDepth = (key: Step | null | undefined): number => (typeof key === "string" && key.length > 0 && [...key].every((char) => char === "*") ? key.length : 0);
 
 function bare(node: Value): Value {

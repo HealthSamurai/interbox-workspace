@@ -15,8 +15,8 @@ export { ingestId, storedResources, type DocumentBundle, type StoredResource } f
 
 const SSN = "http://hl7.org/fhir/sid/us-ssn";
 
+/** `fields` fixes the bundle's identifier and timestamp, for a test. */
 export interface ConvertOptions {
-  /** What a test fixes: the bundle's identifier and its timestamp. */
   readonly fields?: BundleFields;
 }
 

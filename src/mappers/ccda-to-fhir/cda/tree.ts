@@ -3,12 +3,9 @@ import { isBlank, trimmed } from "../text.ts";
 import { prepared, textStartOffsets, xmlTree, type XChild, type XElement } from "./xml.ts";
 
 /**
- * A C-CDA element as the mappers read it. A child element is under its name, as one node or, for an element that repeats, a list.
- * An attribute is under `-name`, the element's own text under `-content`, and its data type under `cda/type`.
- * A child that declares a template is under `#` and the template's name instead of under its element name.
- * `entry`, `entryRelationship` and `participant` are lists under `entry.<template>` where the child they hold declares one.
- * An element with `id` children has `_id`, the root of the id that has no extension, or null when none is such; the mappings tell
- * an element that holds only that from an empty one.
+ * A C-CDA element as the mappers read it: a child under its name (a list when it repeats), an attribute under `-name`, its text
+ * under `-content` and its data type under `cda/type`. A child that declares a template is under `#<template>`, and `entry`,
+ * `entryRelationship` and `participant` under `entry.<template>`. `_id` is the root of the id with no extension, or null when none is.
  */
 export interface CdaNode {
   readonly [key: string]: CdaValue;

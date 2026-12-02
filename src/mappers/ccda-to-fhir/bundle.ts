@@ -8,7 +8,6 @@ import { get, given, isList, isNil, isTree, uuidOf } from "./value.ts";
 const shown = (value: Value): string => (isNil(value) ? "" : String(value));
 const items = (value: Value): readonly Value[] => (isList(value) ? value : []);
 
-/** The resources that stand for one party however many times the document names it. */
 const MERGED_TYPES = ["Organization", "Practitioner", "PractitionerRole"];
 const MERGED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   Practitioner: ["identifier", "address", "contained", "telecom", "name"],
@@ -19,7 +18,6 @@ const MERGED_FIELDS: Readonly<Record<string, readonly string[]>> = {
 type Flat = Record<string, Record<string, Value>>;
 type Survivors = Record<string, Record<string, Value>>;
 
-/** The items of a list once each, in the order they first come. */
 function distinct(all: readonly Value[]): Value[] {
   const out: Value[] = [];
   for (const item of all) if (!out.some((kept) => same(kept, item))) out.push(item);
@@ -56,7 +54,6 @@ function mergedField(match: Tree, resource: Value, field: string): Tree {
 
 const mergedInto = (type: string, match: Value, resource: Value): Value => (MERGED_FIELDS[type] ?? []).reduce<Tree>((merged, field) => mergedField(merged, resource, field), match as Tree);
 
-/** The resources grouped with their duplicates: the first of a group, then each one that is the same party as it. */
 function groupsOf(group: readonly Value[], type: string): (readonly [Value, Value[]])[] {
   const [first, ...rest] = group;
   if (rest.length === 0) return [];
@@ -159,7 +156,6 @@ const fieldOf = (schema: Field | undefined, key: string): Field | undefined => {
   return typeof found === "object" && found !== null && !Array.isArray(found) ? (found as Field) : undefined;
 };
 
-/** The tree with every nested resource taken out into `flat` and left behind as its id and type. */
 function unnested(flat: Flat, node: Value, schema: Field | undefined, survivors: Survivors): [Flat, Value] {
   if (isList(node)) {
     let acc = flat;
@@ -203,7 +199,6 @@ function unnested(flat: Flat, node: Value, schema: Field | undefined, survivors:
   return Object.hasOwn(rest, "resourceType") ? added(acc, rest, survivors) : [acc, rest];
 }
 
-/** The address of a resource in the bundle, made of its type and id, so every reference to it comes out the same. */
 function fullUrl(resource: Value): string {
   const type = get(resource, "resourceType");
   return `urn:uuid:${uuidOf(`${(given(type) ? shown(type) : "NoResourceType").toLowerCase()}-${shown(get(resource, "id"))}`)}`;
@@ -243,7 +238,6 @@ function documentBundle(flat: Flat, fields: BundleFields): Tree {
   };
 }
 
-/** The bundle with each section listing only the entries that are in the bundle. */
 function withResolvedEntries(bundle: Tree): Tree {
   const entries = items(bundle["entry"]);
   const known = new Set(entries.slice(1).map((entry) => get(entry, "fullUrl")));
@@ -258,10 +252,7 @@ function withResolvedEntries(bundle: Tree): Tree {
   return { ...bundle, entry: [{ ...(isTree(first) ? first : {}), resource: withSections }, ...entries.slice(1)] };
 }
 
-/**
- * The order the Composition's fields are read in. It decides which of several mentions of one practitioner or organization the others
- * are merged into: the first one read. The encounter comes first, then the sections, then the authors, the custodian and the patient.
- */
+// The first mention read is the one the others of MERGED_TYPES merge into, so this order picks it.
 const READING_ORDER = ["date", "encounter", "section", "type", "resourceType", "title", "author", "event", "custodian", "status", "id", "identifier", "subject"];
 
 function inReadingOrder(composition: Value): Value {

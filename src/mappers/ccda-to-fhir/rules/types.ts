@@ -19,15 +19,10 @@ export interface Translation {
 }
 
 /**
- * One line of a mapping: the value at `cda` in the document goes to `fhir` in the resource.
- * - `const` writes a fixed value instead of one from the document.
- * - `rules` maps the value with a mapping of its own; each item of a list is mapped apart.
- * - `cdaValue` with `fhirValue` writes `fhirValue` only where the document holds `cdaValue`.
- * - `translate` replaces a code through a table.
- * - `default` is written where the document holds nothing.
- * - `override: false` leaves a field an earlier rule filled as it is.
- * - `dependsOn` skips the rule unless that field of the resource is filled.
- * - `context` takes the value from the document's shared context instead of `cda`.
+ * One line of a mapping: the value at `cda` in the document goes to `fhir` in the resource. `const` writes a fixed value instead,
+ * `context` takes it from the document's shared context, and `default` is written where the document holds nothing. `rules` maps the
+ * value with a mapping of its own, each item of a list apart, and `translate` replaces a code through a table. `cdaValue` with `fhirValue`
+ * writes `fhirValue` only where the document holds `cdaValue`; `override: false` keeps what an earlier rule wrote; `dependsOn` needs that field filled.
  */
 export interface Rule {
   readonly id?: string;

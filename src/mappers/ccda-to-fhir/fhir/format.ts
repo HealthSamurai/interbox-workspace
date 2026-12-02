@@ -4,7 +4,6 @@ import { given, isList, isNil, isTree } from "../value.ts";
 
 const PRIMITIVES = new Set(["string", "integer", "decimal", "boolean", "date", "dateTime", "time", "instant", "uri", "oid", "uuid", "code", "id"]);
 
-/** The end of a field that takes one of several types, such as `value` and `Quantity`: a primitive type starts with a capital there. */
 const suffix = (type: string): string => (PRIMITIVES.has(type) ? `${type[0]?.toUpperCase() ?? ""}${type.slice(1)}` : type);
 
 function extensionValue(extension: Value): Value {

@@ -4,9 +4,7 @@ import { defineStep, pipeline, postgresStore, webhookSource, type Batch } from "
 import type { Resource } from "@health-samurai/interbox/fhir";
 import { convertedUnit, type ConvertedUnit } from "../../mappers/ccda-to-fhir/index.ts";
 
-// The switch. `true` repairs what the Aidbox C-CDA module wrote that is not FHIR R4,
-// so Aidbox accepts every resource. `false` sends what that module produced as it was,
-// and a resource Aidbox refuses fails its unit.
+// VALID_FHIR: true repairs what the Aidbox C-CDA module wrote that is not FHIR R4 (valid.ts); false sends it as it was.
 const VALID_FHIR = true;
 
 const ccdaConverted = defineStep("ccda.convert", (documents: Batch<string>) =>
