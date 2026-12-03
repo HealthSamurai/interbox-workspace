@@ -14,6 +14,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseProfile } from "../src/profile/schema.ts";
 import { makeGenerator, type StreamMessage } from "../src/gen/stream.ts";
+import { sendOverHttp } from "../src/send/http.ts";
 import { sendOverMllpReliable } from "../src/send/mllp.ts";
 import type { Profile } from "../src/profile/schema.ts";
 
@@ -43,7 +44,7 @@ export interface SendParams {
   count: number;
   faultRate: number;          // 0..1
   forceType?: string;         // 'ADT^A01' to override profile distribution
-  target: { host: string; port: number };
+  target: { host: string; port: number; url?: string }; // with `url`: POSTed there, not sent over MLLP
   mock?: boolean;             // if true: simulate ACK locally, no MLLP
   profile?: Profile;          // per-source specialized profile (identity + mix)
 }
@@ -103,16 +104,18 @@ export async function generateAndSend(p: SendParams): Promise<SendResult> {
     };
   }
   try {
-    const result = await sendOverMllpReliable(messages, {
-      host: p.target.host,
-      port: p.target.port,
-      concurrency: Math.min(16, Math.max(2, Math.ceil(p.count / 32))),
-      ackTimeoutMs: 3000,
-      // For single we want to surface failure immediately; for burst/stream
-      // we still want at-least-once delivery so keep modest retries.
-      maxRetries: p.count === 1 ? 1 : 3,
-      backoffMs: 500,
-    });
+    const result = p.target.url !== undefined
+      ? await sendOverHttp(messages, { url: p.target.url, concurrency: Math.min(16, Math.max(2, Math.ceil(p.count / 32))) })
+      : await sendOverMllpReliable(messages, {
+          host: p.target.host,
+          port: p.target.port,
+          concurrency: Math.min(16, Math.max(2, Math.ceil(p.count / 32))),
+          ackTimeoutMs: 3000,
+          // For single we want to surface failure immediately; for burst/stream
+          // we still want at-least-once delivery so keep modest retries.
+          maxRetries: p.count === 1 ? 1 : 3,
+          backoffMs: 500,
+        });
     return {
       generated: messages.length,
       sent: messages.length,

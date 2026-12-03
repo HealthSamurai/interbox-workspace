@@ -179,7 +179,7 @@ test("an invalid port is rejected before anything else in the patch lands", asyn
 });
 
 // Distinct sources must not emit colliding identifiers: the whole point of a
-// multi-source simulator is that a receiver's dedup sees several systems, not
+// multi-source traffic generator is that a receiver's dedup sees several systems, not
 // one system replayed. profileFor used to specialize only the MRN.
 test("sources get distinct control/placer/filler/visit IDs, not just MRNs", () => {
   const idsOf = (def: SourceDef): string[] =>

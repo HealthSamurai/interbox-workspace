@@ -10,6 +10,7 @@
 // Everything goes through here now, so the seed governs content AND faults.
 import { generateMessage } from "./assemble.ts";
 import { FAULTS } from "./faults.ts";
+import { CCDA_FAULTS } from "../ccda/faults.ts";
 import { fakerNames } from "./names.ts";
 import { Rng } from "./rng.ts";
 import type { Profile } from "../profile/schema.ts";
@@ -63,7 +64,9 @@ export function makeGenerator(o: GeneratorOpts): (faultRate: number, now?: Date)
     const at = now ?? (o.liveTime ? new Date() : undefined);
     const m = generateMessage(rng, profile, names, i++, at ? { now: at } : undefined);
     if (faultRate > 0 && rng.next() < faultRate) {
-      return { msg: rng.pick(FAULTS).apply(m.msg), type: m.type, injected: true };
+      // A fault is written for one format: an HL7v2 fault edits segments a document does not have.
+      const faults = m.format === "ccda" ? CCDA_FAULTS : FAULTS;
+      return { msg: rng.pick(faults).apply(m.msg), type: m.type, injected: true };
     }
     return { msg: m.msg, type: m.type, injected: false };
   };

@@ -1,8 +1,8 @@
 // Default paths resolve against THIS package, not the caller's cwd.
 //
-// The simulator ships inside the workspace at utils/hl7v2-simulator/, so it is
-// routinely started from the repo root (`bun --cwd utils/hl7v2-simulator run ui`,
-// or the root `bun run simulator` script). Resolving `fixtures/profile.json` and
+// The traffic generator ships inside the workspace at utils/traffic-generator/, so it is
+// routinely started from the repo root (`bun --cwd utils/traffic-generator run ui`,
+// or the root `bun run traffic-generator` script). Resolving `fixtures/profile.json` and
 // friends relative to cwd would make those invocations fail with ENOENT — and,
 // worse, scatter `data/sources.json` and `batch-out/` wherever the user happened
 // to be standing. Anchoring on the package root keeps state in one place.

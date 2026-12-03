@@ -27,21 +27,23 @@ the FHIR server.
 
 ## Send test traffic
 
-If you don't have a real upstream to point at it yet, the bundled HL7v2
-simulator generates synthetic traffic (ADT / ORU / SIU / MDM / RDE / RAS) from
-several independent sources at once — each with its own pace, MSH identity and
-MRN pool, so routing and per-source error handling get exercised rather than a
-single uniform stream. With the stack up:
+If you don't have a real upstream to point at it yet, the bundled traffic generator
+generates synthetic traffic from several independent sources at once: HL7v2
+over MLLP (ADT / ORU / SIU / MDM / RDE / RAS), and C-CDA documents POSTed to the
+`ccda-to-fhir` webhook. Each source has its own pace, identity and MRN pool, so
+routing and per-source error handling get exercised rather than a single
+uniform stream. With the stack up:
 
 ```bash
-bun run hl7v2:simulator
+bun run traffic-generator
 ```
 
-That installs the simulator and opens its UI on http://localhost:4003, already
-pointed at the MLLP port compose publishes. Click **Start all** and watch
-messages land in the dashboard.
+That installs the traffic generator and opens its UI on http://localhost:4003, already
+pointed at the MLLP and webhook ports compose publishes. Click **Start all** and
+watch messages land in the dashboard. The sources it starts with send HL7v2;
+add one of type **HIE** to send C-CDA.
 
-See [`utils/hl7v2-simulator/`](utils/hl7v2-simulator/) for targets, source types,
+See [`utils/traffic-generator/`](utils/traffic-generator/) for targets, source types,
 fault injection, and the generator CLI. It's a self-contained package with its own
 dependencies — deliberately outside the root install, so it costs you nothing if
 you never use it.
@@ -228,7 +230,7 @@ bun test
 
 Tests live in `test/` — `bun test` is scoped to that directory (see
 `bunfig.toml`), so a test file placed next to the code it covers will not run.
-The bundled simulator under `utils/` is a separate package with its own
+The bundled traffic generator under `utils/` is a separate package with its own
 dependencies and its own suite; see its README.
 
 `bun run e2e` checks the pipeline end to end against a running stack: it sends
@@ -279,7 +281,7 @@ the pipeline can only rebuild a branch it created.
 - A ruleset on the default branch and on the branch the engine deploys from
   (`INTERBOX_WORKSPACE_GIT_REF`). It should require a pull request with at
   least one approval and *Require approval of the most recent reviewable push*,
-  require the `test` and `simulator` checks, block force pushes and deletion,
+  require the `test` and `traffic-generator` checks, block force pushes and deletion,
   and give GitHub Actions no bypass.
 
 The PR opens as a draft, and CI starts when you mark it ready for review.

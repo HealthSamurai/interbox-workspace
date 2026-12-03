@@ -12,7 +12,7 @@ export interface GenContext {
 
 // Receiving side (MSH-5 / MSH-6) — the stand being fed, not something the
 // corpus can tell us. Defaults to the Interbox engine; override when you point
-// the simulator at an interface engine that routes on the receiver fields.
+// the traffic generator at an interface engine that routes on the receiver fields.
 const RECEIVING_APP = process.env.RECEIVING_APP || "INTERBOX";
 const RECEIVING_FACILITY = process.env.RECEIVING_FACILITY || "INTERBOX";
 

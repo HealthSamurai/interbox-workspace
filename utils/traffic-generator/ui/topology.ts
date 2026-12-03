@@ -1,5 +1,5 @@
 /**
- * Source UI — topology view (M2): the multi-source simulator as a live map.
+ * Source UI — topology view (M2): the multi-source traffic generator as a live map.
  *
  * Visual language from mockup concept-p-topology: source nodes around a central
  * engine hub, colored dots flying along bezier curves INTO the hub. Everything
@@ -35,7 +35,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
     --line:#DEDDD6; --line-2:#C4C2BA; --ink:#131310; --ink-2:#5C5B55; --ink-3:#92918A;
     --orange:#E55A1F; --orange-soft:#FFEDE0; --green:#2D8659; --green-soft:#D4ECDF;
     --red:#D43E3E; --red-soft:#FBE0E0; --mustard:#C28B25; --mustard-soft:#FBF0D6;
-    --blue:#3463C9; --blue-soft:#DDE6F6; --purple:#7C3AED; --purple-soft:#EAE0FC;
+    --blue:#3463C9; --blue-soft:#DDE6F6; --purple:#7C3AED; --purple-soft:#EAE0FC; --teal:#0E8F8F; --teal-soft:#D6EFEF;
   }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--bg); color:var(--ink); font-family:-apple-system,'Segoe UI',sans-serif; font-size:13.5px; line-height:1.5; min-height:100vh; padding:28px 16px; display:flex; justify-content:center; }
@@ -68,9 +68,10 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
   .node-strip.clinic { background:var(--green-soft); color:var(--green); }
   .node-strip.hospital { background:var(--mustard-soft); color:var(--mustard); }
   .node-strip.pharmacy { background:var(--purple-soft); color:var(--purple); }
+  .node-strip.hie { background:var(--teal-soft); color:var(--teal); }
   .node-edge { position:absolute; left:0; top:0; bottom:0; width:5px; }
   .node-edge.lab { background:var(--blue); } .node-edge.clinic { background:var(--green); } .node-edge.hospital { background:var(--mustard); }
-  .node-edge.pharmacy { background:var(--purple); }
+  .node-edge.pharmacy { background:var(--purple); } .node-edge.hie { background:var(--teal); }
   .node-body { padding:7px 10px 8px 14px; }
   .node-name { font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .node-types { font-family:ui-monospace,monospace; color:var(--ink-2); font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
@@ -112,7 +113,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
   .inspector { background:var(--paper); border-left:1px solid var(--line); padding:18px; display:flex; flex-direction:column; gap:14px; overflow-y:auto; }
   .ins-h { font-family:ui-monospace,monospace; font-size:10px; text-transform:uppercase; letter-spacing:0.14em; color:var(--ink-3); margin-bottom:6px; font-weight:600; }
   .ins-name { font-size:16px; font-weight:700; }
-  .ins-name small { color:var(--ink-3); font-weight:500; font-size:11px; font-family:ui-monospace,monospace; display:block; margin-top:2px; }
+  .ins-name small { color:var(--ink-3); font-weight:500; font-size:11px; font-family:ui-monospace,monospace; display:block; margin-top:2px; overflow-wrap:anywhere; }
   .ins-section { border-bottom:1px solid var(--line); padding-bottom:14px; }
   .ins-section:last-child { border-bottom:none; padding-bottom:0; }
   .ctl { margin-bottom:10px; }
@@ -141,7 +142,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
   /* Add-source modal */
   .modal-back { position:fixed; inset:0; background:rgba(19,19,16,0.35); display:none; align-items:center; justify-content:center; z-index:50; }
   .modal-back.open { display:flex; }
-  .modal { width:380px; background:var(--paper); border-radius:14px; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,0.25); }
+  .modal { width:460px; background:var(--paper); border-radius:14px; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,0.25); }
   .modal h3 { font-size:15px; margin-bottom:14px; }
   .f { margin-bottom:12px; }
   .f label { display:block; font-family:ui-monospace,monospace; font-size:10px; text-transform:uppercase; letter-spacing:0.1em; color:var(--ink-2); font-weight:600; margin-bottom:4px; }
@@ -161,6 +162,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
   .type-pill.clinic.active { border-color:var(--green); background:var(--green-soft); }
   .type-pill.hospital.active { border-color:var(--mustard); background:var(--mustard-soft); }
   .type-pill.pharmacy.active { border-color:var(--purple); background:var(--purple-soft); }
+  .type-pill.hie.active { border-color:var(--teal); background:var(--teal-soft); }
   /* Message-type chips — click to hand-pick what a source emits */
   .msg-chips { display:flex; flex-wrap:wrap; gap:5px; }
   .msg-chip { border:1.5px solid var(--line); background:var(--paper); border-radius:999px; padding:4px 10px; font-family:ui-monospace,monospace; font-size:10px; font-weight:600; color:var(--ink-2); cursor:pointer; }
@@ -180,7 +182,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
 <body>
 <div class="canvas">
   <div class="head">
-    <div class="brand"><span class="brand-mark">S</span> Source <small>· upstream simulator</small><span class="brand-tot mono" id="brandTot"></span></div>
+    <div class="brand"><span class="brand-mark">S</span> Source <small>· traffic generator</small><span class="brand-tot mono" id="brandTot"></span></div>
     <div class="head-right">
       <select class="tgt-select mono" id="tgt" title="Global target — where every source without a port override sends">${targetOpts}</select>
       <button class="all-btn" id="allBtn" title="Start or stop every source at once">▶ Start all</button>
@@ -218,6 +220,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
         <div class="legend-item"><span class="legend-dot" style="background:var(--green);"></span>Clinic</div>
         <div class="legend-item"><span class="legend-dot" style="background:var(--mustard);"></span>Hospital</div>
         <div class="legend-item"><span class="legend-dot" style="background:var(--purple);"></span>Pharmacy</div>
+        <div class="legend-item"><span class="legend-dot" style="background:var(--teal);"></span>HIE</div>
       </div>
     </div>
     <div class="inspector" id="inspector"><div class="empty-ins">Click a source node to inspect and control it.</div></div>
@@ -239,6 +242,7 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
         <button type="button" class="type-pill clinic" data-type="clinic"><span class="tp-dot" style="background:var(--green);"></span>Clinic<small>visits + sched</small></button>
         <button type="button" class="type-pill hospital" data-type="hospital"><span class="tp-dot" style="background:var(--mustard);"></span>Hospital<small>ADT-heavy</small></button>
         <button type="button" class="type-pill pharmacy" data-type="pharmacy"><span class="tp-dot" style="background:var(--purple);"></span>Pharmacy<small>RDE + RAS</small></button>
+        <button type="button" class="type-pill hie" data-type="hie"><span class="tp-dot" style="background:var(--teal);"></span>HIE<small>C-CDA · HTTP</small></button>
       </div>
     </div>
     <div class="f"><label>Message types (optional — type preset when none picked)</label>
@@ -284,11 +288,19 @@ export function renderTopologyPage({ targets, activeTargetId, profile, exportDir
 </div>
 
 <script>
-const COLORS = { lab:'#3463C9', clinic:'#2D8659', hospital:'#C28B25', pharmacy:'#7C3AED' };
-const TYPE_LABEL = { lab:'LAB', clinic:'CLINIC', hospital:'HOSPITAL', pharmacy:'PHARMACY' };
-const TYPE_MSGS  = { lab:'ORU^R01 + ORM^O01', clinic:'ADT^A08 + SIU^S12', hospital:'ADT/ORU + MDM^T02', pharmacy:'RDE^O11 + RAS^O17' };
+const COLORS = { lab:'#3463C9', clinic:'#2D8659', hospital:'#C28B25', pharmacy:'#7C3AED', hie:'#0E8F8F' };
+const TYPE_LABEL = { lab:'LAB', clinic:'CLINIC', hospital:'HOSPITAL', pharmacy:'PHARMACY', hie:'HIE' };
+const TYPE_MSGS  = { lab:'ORU^R01 + ORM^O01', clinic:'ADT^A08 + SIU^S12', hospital:'ADT/ORU + MDM^T02', pharmacy:'RDE^O11 + RAS^O17', hie:'C-CDA: CCD + notes' };
 let ALL_MSG_TYPES = ['ORU^R01','ORM^O01','ADT^A01','ADT^A03','ADT^A08','SIU^S12','MDM^T02','RDE^O11','RAS^O17']; // fallback; served list wins
-fetch('/msg-types').then((r) => r.json()).then((d) => { if (d.types && d.types.length) { ALL_MSG_TYPES = d.types; fillModalChips(); } }).catch(() => {});
+// A source sends one format, so the types on offer depend on its type: an HIE
+// picks among C-CDA documents, every other type among HL7v2 messages.
+let MSG_TYPES_BY_SOURCE_TYPE = { hie: ['CCD','Discharge Summary','Referral Note'] }; // fallback; served map wins
+const msgTypesFor = (type) => MSG_TYPES_BY_SOURCE_TYPE[type] || ALL_MSG_TYPES;
+fetch('/msg-types').then((r) => r.json()).then((d) => {
+  if (d.bySourceType) MSG_TYPES_BY_SOURCE_TYPE = d.bySourceType;
+  if (d.types && d.types.length) ALL_MSG_TYPES = d.types;
+  fillModalChips(); insSig = ''; renderInspector();
+}).catch(() => {});
 const typesLine = (s) => s.msgTypes && s.msgTypes.length ? s.msgTypes.join(' / ') : (TYPE_MSGS[s.type] || '');
 const stage = document.getElementById('stage');
 const flow = document.getElementById('flow');
@@ -470,19 +482,20 @@ function updateInsCounters(s) {
 function renderInspector() {
   const s = sources.find((x) => x.id === selected);
   if (!s) { inspector.innerHTML = '<div class="empty-ins">Click a source node to inspect and control it.</div>'; insSig = ''; return; }
-  const sig = [s.id, s.running, s.rate, s.faultRate, s.targetPort || 0, (s.msgTypes || []).join(',')].join('|');
+  const sig = [s.id, s.running, s.rate, s.faultRate, s.targetPort || 0, s.target || '', (s.msgTypes || []).join(',')].join('|');
   if (sig === insSig) { updateInsCounters(s); return; }
   insSig = sig;
   inspector.innerHTML =
     '<div class="ins-section"><div class="ins-h">Selected source</div>' +
-    '<div class="ins-name">' + escapeHtml(title(s.name)) + '<small>' + escapeHtml(s.id) + ' · ' + escapeHtml(s.type) + (s.targetPort ? ' · port ' + s.targetPort : '') + '</small></div></div>' +
+    '<div class="ins-name">' + escapeHtml(title(s.name)) + '<small>' + escapeHtml(s.id) + ' · ' + escapeHtml(s.type) + (s.targetPort ? ' · port ' + s.targetPort : '') + '</small>' +
+    (s.target ? '<small class="mono">→ ' + escapeHtml(s.target) + '</small>' : '') + '</div></div>' +
     '<div class="ins-section">' +
     '<div class="ctl"><div class="ctl-row"><span class="ctl-k">Rate</span><span class="ctl-v" id="rateV">' + fmtRate(s.rate) + '<small>/s</small></span></div>' +
     '<input type="range" min="0" max="100" step="1" value="' + posFromRate(s.rate) + '" id="rateSlider" title="log scale: 0.1 — 1000 msg/s"></div>' +
     '<div class="ctl"><div class="ctl-row"><span class="ctl-k">Malformed rate</span><span class="ctl-v" id="faultV">' + Math.round(s.faultRate * 100) + '<small>%</small></span></div>' +
     '<input type="range" min="0" max="50" step="1" value="' + Math.round(s.faultRate * 100) + '" id="faultSlider"></div></div>' +
     '<div class="ins-section"><div class="ins-h">Message types</div><div class="msg-chips">' +
-    ALL_MSG_TYPES.map((t) => '<button type="button" class="msg-chip' + ((s.msgTypes || []).includes(t) ? ' on' : '') + '" data-t="' + t + '">' + t + '</button>').join('') +
+    msgTypesFor(s.type).map((t) => '<button type="button" class="msg-chip' + ((s.msgTypes || []).includes(t) ? ' on' : '') + '" data-t="' + escapeAttr(t) + '">' + escapeHtml(t) + '</button>').join('') +
     '</div><div class="chips-hint">' + (s.msgTypes && s.msgTypes.length ? 'hand-picked, equal shares' : 'preset mix for ' + escapeHtml(s.type) + ' — click to hand-pick') + '</div></div>' +
     '<div class="ins-section"><div class="ins-h">Counters</div><div class="ins-stats">' +
     '<div class="ins-stat-cell"><div class="ins-stat-k">Sent</div><div class="ins-stat-v" id="insSent">' + s.counters.sent + '</div></div>' +
@@ -628,12 +641,13 @@ document.querySelectorAll('.type-pill').forEach((b) => {
   b.onclick = () => {
     mTypeVal = b.dataset.type;
     document.querySelectorAll('.type-pill').forEach((x) => x.classList.toggle('active', x === b));
+    fillModalChips(); // the types on offer follow the source type
   };
 });
 
 // Pretty-name generator — type-aware, avoids names already taken.
 const NAME_FIRST = ['Sunrise','Cedar Grove','Riverbend','Maple Ridge','Harborview','Summit','Willow Creek','Lakeside','Granite Peak','Bluebird','Foxglove','Silver Birch','Aurora','Redwood','Stonebridge','Meadowbrook'];
-const NAME_LAST = { lab:['Lab','Laboratory','Diagnostics','Clinical Lab'], clinic:['Clinic','Family Care','Medical Group','Health Center'], hospital:['Hospital','Medical Center','General Hospital','Regional'], pharmacy:['Pharmacy','Apothecary','Drug Store','Pharmacy Services'] };
+const NAME_LAST = { lab:['Lab','Laboratory','Diagnostics','Clinical Lab'], clinic:['Clinic','Family Care','Medical Group','Health Center'], hospital:['Hospital','Medical Center','General Hospital','Regional'], pharmacy:['Pharmacy','Apothecary','Drug Store','Pharmacy Services'], hie:['Health Exchange','HIE','Health Network','Care Connect'] };
 function genName() {
   const taken = new Set(sources.map((s) => s.name));
   for (let i = 0; i < 40; i++) {
@@ -649,7 +663,7 @@ document.getElementById('mDice').onclick = () => { document.getElementById('mNam
 // the served /msg-types list arrives.
 function fillModalChips() {
   document.getElementById('mChips').innerHTML =
-    ALL_MSG_TYPES.map((t) => '<button type="button" class="msg-chip" data-t="' + t + '">' + t + '</button>').join('');
+    msgTypesFor(mTypeVal).map((t) => '<button type="button" class="msg-chip" data-t="' + escapeAttr(t) + '">' + escapeHtml(t) + '</button>').join('');
   document.querySelectorAll('#mChips .msg-chip').forEach((chip) => { chip.onclick = () => chip.classList.toggle('on'); });
 }
 fillModalChips();

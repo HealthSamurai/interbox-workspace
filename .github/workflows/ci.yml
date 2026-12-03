@@ -24,18 +24,18 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       # Scoped to test/ by bunfig.toml, so this never reaches into
-      # utils/hl7v2-simulator/ — that package is checked by the job below.
+      # utils/traffic-generator/ — that package is checked by the job below.
       - run: bun test
 
-  # The bundled HL7v2 simulator (utils/hl7v2-simulator) is a self-contained
+  # The bundled traffic generator (utils/traffic-generator) is a self-contained
   # package with its own lockfile, so it installs and checks separately. Keeping
   # it out of the root install is deliberate: a workspace user who never touches
-  # the simulator shouldn't pay for faker et al. on every `bun install`.
-  simulator:
+  # the traffic generator shouldn't pay for faker et al. on every `bun install`.
+  traffic-generator:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: utils/hl7v2-simulator
+        working-directory: utils/traffic-generator
     steps:
       - uses: actions/checkout@v5
         with:

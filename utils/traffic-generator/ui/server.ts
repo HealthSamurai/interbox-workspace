@@ -15,7 +15,7 @@ import {
   startStream, stopStream, updateStream, subscribe,
   setTarget, getTarget, bumpExternalCounters,
 } from "./stream.ts";
-import { ALLOWED_MSG_TYPES, SourceRegistry, type SourceType } from "./sources.ts";
+import { ALLOWED_MSG_TYPES, MSG_TYPES_BY_SOURCE_TYPE, SourceRegistry, type SourceType } from "./sources.ts";
 import { DEFAULT_EXPORT_DIR, DEFAULT_SOURCES_PATH, EXPORT_ROOT } from "../src/paths.ts";
 
 const PORT = Number(process.env.PORT ?? 4003);
@@ -306,7 +306,7 @@ Bun.serve({
           count,
           faultRate: Math.max(0, Math.min(1, body.faultRate ?? entry.def.faultRate)),
           forceType: body.mode === "single" ? body.type : undefined,
-          target: { host: t.host, port: t.port },
+          target: { host: t.host, port: t.port, url: t.url },
           mock: t.mock ?? false,
           profile: await registry.profileOf(req.params.id)!,
         });
@@ -384,7 +384,9 @@ Bun.serve({
 
     // Buildable message types (registry-derived) — the UI chips come from here,
     // so new builders appear in the picker automatically.
-    "/msg-types": () => Response.json({ types: ALLOWED_MSG_TYPES }),
+    // `types` is the HL7v2 list the file export and the classic view take;
+    // `bySourceType` is what a source of each type may be hand-picked to send.
+    "/msg-types": () => Response.json({ types: ALLOWED_MSG_TYPES, bySourceType: MSG_TYPES_BY_SOURCE_TYPE }),
 
     // TCP probe for the add-source form: ✓ listening / ✗ refused.
     "/probe": async (req) => {

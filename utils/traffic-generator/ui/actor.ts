@@ -10,11 +10,13 @@
  */
 
 import { makeGenerator, type StreamMessage } from "../src/gen/stream.ts";
+import { streamOverHttp } from "../src/send/http.ts";
 import { streamOverMllp } from "../src/send/mllp.ts";
 import type { Profile } from "../src/profile/schema.ts";
 import { publish, type ActorStateSnapshot, type ActorCounters } from "./bus.ts";
 
-export interface ActorTarget { host: string; port: number; mock?: boolean }
+/** Where an actor sends. With `url` it POSTs each message there; without, it streams over MLLP to `host:port`. */
+export interface ActorTarget { host: string; port: number; mock?: boolean; url?: string }
 
 // Exponential inter-arrival delay for a Poisson process with the given rate.
 function poissonDelayMs(rate: number): number {
@@ -151,6 +153,20 @@ export class SourceActor {
     });
   }
 
+  // HTTP leg: one POST per message, the response status standing in for the ACK.
+  private async runHttp(signal: AbortSignal, url: string): Promise<void> {
+    const gen = this.gen ?? (this.gen = await this.makeGen());
+    let last: StreamMessage = { msg: "", type: "", injected: false };
+    await streamOverHttp({
+      url,
+      signal,
+      next: () => { if (signal.aborted) return null; last = gen(this.faultRate); return last.msg; },
+      gapMs: () => poissonDelayMs(this.rate), // live rate
+      onSent: () => this.onMessage(last),
+      onAck: (code) => this.onAck(code),
+    });
+  }
+
   // Mock leg: no network — same pacing, simulated dispatch.
   private async runMock(signal: AbortSignal): Promise<void> {
     const gen = this.gen ?? (this.gen = await this.makeGen());
@@ -184,6 +200,7 @@ export class SourceActor {
       const t = this.targetFn();
       try {
         if (t.mock) await this.runMock(leg.signal);
+        else if (t.url) await this.runHttp(leg.signal, t.url);
         else await this.runReal(leg.signal, t);
       } catch (e) {
         if (!leg.signal.aborted) {

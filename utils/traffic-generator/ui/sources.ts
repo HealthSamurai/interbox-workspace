@@ -3,7 +3,8 @@
  *
  * A Source is "who": a sender identity (name → MSH-4, type → MSH-3 + message
  * mix + its own MRN pool) plus behavior (stream rate, fault rate, optional own
- * target port). Identity is injected by SPECIALIZING the corpus profile — the
+ * target port). Its type also fixes its format: HL7v2 over MLLP, or C-CDA
+ * documents POSTed to a webhook. Identity is injected by SPECIALIZING the corpus profile — the
  * grammar samples MSH-3/4 and the assigning authority from profile catalogs,
  * so a clone with single-entry catalogs gives a source its identity with zero
  * changes to the generation core.
@@ -12,13 +13,15 @@
  * evaporate on restart) and owns one SourceActor per source.
  */
 
+import { CCDA_TYPE_NAMES } from "../src/ccda/catalog.ts";
+import type { MessageFormat } from "../src/gen/assemble.ts";
 import type { Profile } from "../src/profile/schema.ts";
 import { SourceActor, type ActorTarget } from "./actor.ts";
 import type { ActorCounters } from "./bus.ts";
 import { getBaseProfile } from "./generator.ts";
 import { publish } from "./bus.ts";
 
-export type SourceType = "lab" | "clinic" | "hospital" | "pharmacy";
+export type SourceType = "lab" | "clinic" | "hospital" | "pharmacy" | "hie";
 
 export interface SourceDef {
   id: string;           // slug of name — stable key
@@ -31,7 +34,7 @@ export interface SourceDef {
   msgTypes?: string[];
 }
 
-/** Message types the grammar can build (events the profile/builders support). */
+/** HL7v2 message types the grammar can build (events the profile/builders support). */
 export const ALLOWED_MSG_TYPES = [
   "ORU^R01", "ORM^O01",
   "ADT^A01", "ADT^A03", "ADT^A08",
@@ -41,13 +44,42 @@ export const ALLOWED_MSG_TYPES = [
 ] as const;
 
 // MSH-3 (sending application) + message mix per source type. Labs push results;
-// clinics push visits + scheduling; hospitals are ADT-heavy with some results.
-const TYPE_PRESETS: Record<SourceType, { app: string; mix: [string, number][] }> = {
-  lab: { app: "LAB_IF", mix: [["ORU^R01", 0.75], ["ORM^O01", 0.1], ["ADT^A08", 0.15]] },
-  clinic: { app: "CLINIC_EHR", mix: [["ADT^A08", 0.55], ["SIU^S12", 0.45]] },
-  hospital: { app: "HOSP_ADT", mix: [["ADT^A01", 0.3], ["ADT^A03", 0.2], ["ADT^A08", 0.2], ["ORU^R01", 0.2], ["MDM^T02", 0.1]] },
-  pharmacy: { app: "PHARM_SYS", mix: [["RDE^O11", 0.5], ["RAS^O17", 0.35], ["ADT^A08", 0.15]] },
+// clinics push visits + scheduling; hospitals are ADT-heavy with some results;
+// an HIE pushes C-CDA documents, which is the one type that is not HL7v2.
+const TYPE_PRESETS: Record<SourceType, { app: string; format: MessageFormat; mix: [string, number][] }> = {
+  lab: { app: "LAB_IF", format: "hl7v2", mix: [["ORU^R01", 0.75], ["ORM^O01", 0.1], ["ADT^A08", 0.15]] },
+  clinic: { app: "CLINIC_EHR", format: "hl7v2", mix: [["ADT^A08", 0.55], ["SIU^S12", 0.45]] },
+  hospital: { app: "HOSP_ADT", format: "hl7v2", mix: [["ADT^A01", 0.3], ["ADT^A03", 0.2], ["ADT^A08", 0.2], ["ORU^R01", 0.2], ["MDM^T02", 0.1]] },
+  pharmacy: { app: "PHARM_SYS", format: "hl7v2", mix: [["RDE^O11", 0.5], ["RAS^O17", 0.35], ["ADT^A08", 0.15]] },
+  hie: { app: "HIE_GW", format: "ccda", mix: [["CCD", 0.6], ["Discharge Summary", 0.2], ["Referral Note", 0.2]] },
 };
+
+export const formatOf = (type: SourceType): MessageFormat => TYPE_PRESETS[type].format;
+
+/** The message types a source of this type may be hand-picked to send. A source sends one format, over one transport. */
+export function msgTypesFor(type: SourceType): readonly string[] {
+  return formatOf(type) === "ccda" ? CCDA_TYPE_NAMES : ALLOWED_MSG_TYPES;
+}
+
+/** Every source type's hand-pickable message types, for the UI's chips. */
+export const MSG_TYPES_BY_SOURCE_TYPE: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  (Object.keys(TYPE_PRESETS) as SourceType[]).map((type) => [type, msgTypesFor(type)]),
+);
+
+// Where C-CDA sources POST: the engine's webhook port on the selected target's
+// host, at the path of the workspace's ccda-to-fhir pipeline.
+const WEBHOOK_PORT = Number(process.env.WEBHOOK_PORT ?? 3002);
+const CCDA_PATH = process.env.CCDA_PATH ?? "/ccda-to-fhir";
+
+/** The target a source sends to: its own port when it has one, else the global target, with a URL when it sends over HTTP. */
+export function targetFor(def: SourceDef, global: ActorTarget): ActorTarget {
+  const base: ActorTarget = def.targetPort ? { host: "127.0.0.1", port: def.targetPort } : global;
+  if (formatOf(def.type) !== "ccda") return base;
+  const port = def.targetPort ?? WEBHOOK_PORT;
+  return { ...base, port, url: `http://${base.host}:${port}${CCDA_PATH}` };
+}
+
+const describeTarget = (t: ActorTarget): string => (t.mock ? "mock" : (t.url ?? `${t.host}:${t.port}`));
 
 /** HL7-style sender name: CAPS, ASCII, single spaces. */
 /** Longest source name we accept — MSH-4 has no business being longer. */
@@ -104,7 +136,7 @@ export function profileFor(base: Profile, def: SourceDef): Profile {
     // Every identifier gets the source prefix, not just the MRN. Leaving the
     // rest on the shared base format made concurrent sources emit identical
     // control IDs, placer/filler numbers and visit numbers in lockstep — which
-    // defeats the point of a multi-source simulator, since the engine's dedup
+    // defeats the point of a multi-source traffic generator, since the engine's dedup
     // sees one system's traffic replayed rather than several systems.
     idFormats: {
       ...base.idFormats,
@@ -118,6 +150,9 @@ export function profileFor(base: Profile, def: SourceDef): Profile {
 }
 
 export interface SourceView extends SourceDef {
+  format: MessageFormat;
+  /** Where it sends right now: `host:port` for MLLP, a URL for HTTP, or `mock`. */
+  target: string;
   running: boolean;
   counters: ActorCounters;
 }
@@ -132,7 +167,7 @@ function isValidDef(d: unknown): d is SourceDef {
     && typeof c.rate === "number" && Number.isFinite(c.rate)
     && typeof c.faultRate === "number" && Number.isFinite(c.faultRate)
     && (c.targetPort === undefined || (Number.isInteger(c.targetPort) && (c.targetPort as number) > 0 && (c.targetPort as number) <= 65535))
-    && (c.msgTypes === undefined || (Array.isArray(c.msgTypes) && c.msgTypes.every((t) => (ALLOWED_MSG_TYPES as readonly string[]).includes(t as string))));
+    && (c.msgTypes === undefined || (Array.isArray(c.msgTypes) && c.msgTypes.every((t) => msgTypesFor(c.type as SourceType).includes(t as string))));
 }
 
 export class SourceRegistry {
@@ -186,11 +221,7 @@ export class SourceRegistry {
       async () => profileFor(await getBaseProfile(), this.defs.get(def.id) ?? def),
       // Per-leg resolution: a port override (or a live global-target switch)
       // applies on the next leg without recreating the actor.
-      () => {
-        const d = this.defs.get(def.id);
-        const g = this.globalTarget();
-        return d?.targetPort ? { host: "127.0.0.1", port: d.targetPort } : g;
-      },
+      () => targetFor(this.defs.get(def.id) ?? def, this.globalTarget()),
     );
     this.actors.set(def.id, actor);
   }
@@ -199,7 +230,7 @@ export class SourceRegistry {
     return [...this.defs.values()].map((d) => {
       const a = this.actors.get(d.id)!;
       const s = a.snapshot();
-      return { ...d, running: s.running, counters: s.counters };
+      return { ...d, format: formatOf(d.type), target: describeTarget(targetFor(d, this.globalTarget())), running: s.running, counters: s.counters };
     });
   }
 
@@ -216,8 +247,7 @@ export class SourceRegistry {
 
   targetOf(id: string): ActorTarget | undefined {
     const def = this.defs.get(id);
-    if (!def) return undefined;
-    return def.targetPort ? { host: "127.0.0.1", port: def.targetPort } : this.globalTarget();
+    return def ? targetFor(def, this.globalTarget()) : undefined;
   }
 
   async create(input: { name: string; type: SourceType; rate?: number; faultRate?: number; targetPort?: number; msgTypes?: string[] }): Promise<SourceDef> {
@@ -233,7 +263,7 @@ export class SourceRegistry {
       rate: clampRate(input.rate ?? 1.0),
       faultRate: clamp01(input.faultRate ?? 0),
       ...(input.targetPort ? { targetPort: validPort(input.targetPort) } : {}),
-      ...(input.msgTypes ? { msgTypes: validMsgTypes(input.msgTypes) } : {}),
+      ...(input.msgTypes ? { msgTypes: validMsgTypes(input.msgTypes, input.type) } : {}),
     };
     this.mount(def);
     await this.saveDefs();
@@ -254,7 +284,7 @@ export class SourceRegistry {
     const nextFaultRate = typeof patch.faultRate === "number" ? clamp01(patch.faultRate) : undefined;
     const nextPort = typeof patch.targetPort === "number" ? validPort(patch.targetPort) : undefined;
     const nextMsgTypes = Array.isArray(patch.msgTypes) && patch.msgTypes.length > 0
-      ? validMsgTypes(patch.msgTypes)
+      ? validMsgTypes(patch.msgTypes, def.type)
       : undefined;
 
     if (nextRate !== undefined) def.rate = nextRate;
@@ -304,15 +334,16 @@ export class SourceRegistry {
   }
 }
 
-function validMsgTypes(list: string[]): string[] {
-  const ok = list.filter((t): t is (typeof ALLOWED_MSG_TYPES)[number] => (ALLOWED_MSG_TYPES as readonly string[]).includes(t));
-  if (ok.length === 0) throw new Error(`no valid message types in [${list.join(", ")}]`);
+function validMsgTypes(list: string[], type: SourceType): string[] {
+  const allowed = msgTypesFor(type);
+  const ok = list.filter((t) => allowed.includes(t));
+  if (ok.length === 0) throw new Error(`no valid message types in [${list.join(", ")}] for a ${type} source (${allowed.join(" | ")})`);
   return [...new Set(ok)];
 }
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 // Ceiling is a safety clamp, not the measured limit — see the load section in
-// the simulator spec. Overridable for load rigs via MAX_STREAM_RATE.
+// the traffic generator spec. Overridable for load rigs via MAX_STREAM_RATE.
 const MAX_RATE = Number(process.env.MAX_STREAM_RATE ?? 1000);
 const clampRate = (n: number): number => Math.max(0.1, Math.min(MAX_RATE, n));
 function validPort(n: number): number {

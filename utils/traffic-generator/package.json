@@ -1,6 +1,6 @@
 {
-  "name": "hl7v2-simulator",
-  "description": "Synthetic HL7v2 generator and multi-source upstream simulator for Interbox.",
+  "name": "traffic-generator",
+  "description": "Synthetic HL7v2 and C-CDA generator and multi-source traffic generator for Interbox.",
   "license": "MIT",
   "private": true,
   "type": "module",

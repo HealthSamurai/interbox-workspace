@@ -9,7 +9,7 @@
     "test": "bun test",
     "e2e": "bun test ./e2e/hl7-to-aidbox.e2e.ts",
     "interbox-cli": "interbox",
-    "hl7v2:simulator": "bun install --cwd utils/hl7v2-simulator && bun run --cwd utils/hl7v2-simulator ui"
+    "traffic-generator": "bun install --cwd utils/traffic-generator && bun run --cwd utils/traffic-generator ui"
   },
   "dependencies": {
     "@health-samurai/interbox": "^2.0.0"

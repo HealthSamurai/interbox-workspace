@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "hl7v2-simulator",
+      "name": "traffic-generator",
       "dependencies": {
         "@atomic-ehr/hl7v2": "^0.0.1",
         "@faker-js/faker": "^10.4.0",

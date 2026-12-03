@@ -20,20 +20,20 @@ jobs:
         displayName: Install dependencies
       - script: bun run typecheck
         displayName: Typecheck
-      - script: bun test # scoped to test/ by bunfig.toml; the simulator has its own job
+      - script: bun test # scoped to test/ by bunfig.toml; the traffic generator has its own job
         displayName: Test
 
-  # The simulator is a self-contained package with its own lockfile.
-  - job: simulator
+  # The traffic generator is a self-contained package with its own lockfile.
+  - job: traffic_generator
     steps:
       - script: npm install -g bun@$(BUN_VERSION)
         displayName: Install Bun
       - script: bun install --frozen-lockfile
         displayName: Install dependencies
-        workingDirectory: utils/hl7v2-simulator
+        workingDirectory: utils/traffic-generator
       - script: bun run typecheck
         displayName: Typecheck
-        workingDirectory: utils/hl7v2-simulator
+        workingDirectory: utils/traffic-generator
       - script: bun test
         displayName: Test
-        workingDirectory: utils/hl7v2-simulator
+        workingDirectory: utils/traffic-generator

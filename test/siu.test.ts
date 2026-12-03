@@ -313,8 +313,8 @@ test("AIS timing is used when neither TQ1 nor SCH carries any", async () => {
   expect(appointment.end).toBe("2026-06-05T10:30:00Z");
 });
 
-test("the SIU shape utils/hl7v2-simulator emits maps end to end", async () => {
-  // Mirrors buildSiu in utils/hl7v2-simulator: SCH-11 as ^^^<start>^<end>, no
+test("the SIU shape utils/traffic-generator emits maps end to end", async () => {
+  // Mirrors buildSiu in utils/traffic-generator: SCH-11 as ^^^<start>^<end>, no
   // AIL/AIP, one AIS. Kept in step with the generator so simulated traffic that
   // reaches this mapper is known to convert.
   const resources = await convert(

@@ -1,9 +1,13 @@
-# HL7v2 simulator
+# Traffic generator
 
-Synthetic HL7v2 traffic for testing an Interbox pipeline end to end — ADT, ORU,
-SIU, MDM, RDE and RAS, generated from a statistical profile and pushed over MLLP.
+Synthetic upstream traffic for testing Interbox pipelines end to end:
 
-It is a **multi-source** simulator: it runs several independent upstream senders
+- **HL7v2** — ADT, ORU, SIU, MDM, RDE and RAS, generated from a statistical
+  profile and pushed over MLLP.
+- **C-CDA** — CCDs, discharge summaries and referral notes, POSTed over HTTP to
+  a webhook source.
+
+It is a **multi-source** traffic generator: it runs several independent upstream senders
 at once, each with its own pace, its own TCP connection, its own MSH identity and
 its own MRN pool. Downstream, they are indistinguishable from distinct real
 systems — which is what you need to exercise routing, patient matching and
@@ -13,7 +17,7 @@ No real data is involved. Content is synthesized from aggregate distributions
 plus faker-generated identities; the bundled profile ships with the repo.
 
 > **Not part of the root install.** This is a self-contained package with its own
-> `package.json` and lockfile, so a workspace that never uses the simulator
+> `package.json` and lockfile, so a workspace that never uses the traffic generator
 > doesn't carry its dependencies. Install it separately, as shown below.
 
 ## Quick start
@@ -23,24 +27,26 @@ You need [Bun](https://bun.sh) (`curl -fsSL https://bun.sh/install | bash`).
 From the workspace root, with the dev stack already up (`docker compose up`):
 
 ```bash
-bun run hl7v2:simulator
+bun run traffic-generator
 ```
 
-That installs the simulator's dependencies and starts its UI on
+That installs the traffic generator's dependencies and starts its UI on
 **http://localhost:4003**. Open it, click **Start all**, and watch messages
 arrive in the Interbox dashboard at http://localhost:3001.
 
 The equivalent long form, if you prefer to work inside this directory:
 
 ```bash
-cd utils/hl7v2-simulator
+cd utils/traffic-generator
 bun install
 bun run ui
 ```
 
 The default target is `127.0.0.1:2575` — the MLLP port the workspace's
-`docker-compose.yaml` publishes, so out of the box the simulator points at your
-local engine with no configuration.
+`docker-compose.yaml` publishes, so out of the box the traffic generator points at your
+local engine with no configuration. C-CDA sources POST to
+`http://127.0.0.1:3002/ccda-to-fhir`, the webhook of the workspace's
+`ccda-to-fhir` pipeline, which compose publishes too.
 
 ## Point it at a target
 
@@ -63,16 +69,25 @@ TARGETS="Staging:hl7.internal:2575,Local:127.0.0.1:2575" bun run ui
 ```
 
 The first entry becomes the default selection. Individual sources can override
-just the port (see the inspector panel, or `targetPort` below) while sharing the
-selected host — handy when one pipeline listens on its own port.
+just the port (see the inspector panel, or `targetPort` below) — handy when one
+pipeline listens on its own port. A source with its own port sends to
+`127.0.0.1`.
+
+A C-CDA source follows the selected target's host, but not its port: it POSTs to
+`http://<host>:<WEBHOOK_PORT><CCDA_PATH>`. Its own `targetPort`, when set,
+replaces `WEBHOOK_PORT`. A 2xx answer counts as accepted, any other status as
+rejected, and no response as unanswered. Only plain `http://` is sent, and no
+webhook secret.
 
 Other environment knobs:
 
 | Variable | Default | What |
 | --- | --- | --- |
-| `PORT` | `4003` | port the simulator UI listens on |
+| `PORT` | `4003` | port the traffic generator UI listens on |
 | `HOST` | `127.0.0.1` | interface the UI binds to — see the warning below |
 | `TARGETS` | the three above | MLLP targets, `label:host:port,…` |
+| `WEBHOOK_PORT` | `3002` | the engine's webhook port, where C-CDA sources POST |
+| `CCDA_PATH` | `/ccda-to-fhir` | the webhook path C-CDA sources POST to |
 | `PROFILE_PATH` | this package's `fixtures/profile.json` | generator profile |
 | `PROFILE_NAME` | `default` | profile label shown in the UI |
 | `SOURCES_PATH` | this package's `data/sources.json` | where source definitions persist |
@@ -84,7 +99,7 @@ Other environment knobs:
 | `MAX_STREAM_FILES` | `100000` | files the folder-stream writes before stopping itself |
 | `RECEIVING_APP` / `RECEIVING_FACILITY` | `INTERBOX` | MSH-5 / MSH-6 on generated messages |
 
-Path defaults resolve inside this package, so the simulator behaves the same
+Path defaults resolve inside this package, so the traffic generator behaves the same
 whether you start it from here or from the workspace root. A path you pass
 explicitly is used as given — a relative one resolves against your shell's
 working directory, as usual. The one exception is the export directory, which is
@@ -92,7 +107,7 @@ always resolved inside `EXPORT_ROOT` (see below).
 
 ## Security
 
-The simulator has **no authentication**. It is a developer tool, and the design
+The traffic generator has **no authentication**. It is a developer tool, and the design
 assumes only you can reach it. Three things enforce that:
 
 - **It binds loopback** (`127.0.0.1`) unless you set `HOST`.
@@ -106,7 +121,7 @@ assumes only you can reach it. Three things enforce that:
   able to read responses, which the content-type rule cannot prevent.
 
 Export directories are confined under `EXPORT_ROOT`, and `clean` removes only the
-`.hl7` files the simulator itself wrote, so a mistargeted export cannot delete
+`.hl7` files the traffic generator itself wrote, so a mistargeted export cannot delete
 your data.
 
 > **Setting `HOST=0.0.0.0` gives up the first and third of those**, and hands
@@ -122,14 +137,15 @@ A source is a persisted definition driven by its own actor:
 SourceDef { id, name, type, rate, faultRate, targetPort?, msgTypes? }
 ```
 
-`type` picks the sending application (MSH-3) and the message mix:
+`type` picks the format, the sending application (MSH-3) and the message mix:
 
-| Type | MSH-3 | Message mix |
-| --- | --- | --- |
-| `lab` | `LAB_IF` | ORU^R01 75% · ORM^O01 10% · ADT^A08 15% |
-| `clinic` | `CLINIC_EHR` | ADT^A08 55% · SIU^S12 45% |
-| `hospital` | `HOSP_ADT` | ADT^A01 30% · ADT^A03 20% · ADT^A08 20% · ORU^R01 20% · MDM^T02 10% |
-| `pharmacy` | `PHARM_SYS` | RDE^O11 50% · RAS^O17 35% · ADT^A08 15% |
+| Type | Format | MSH-3 | Message mix |
+| --- | --- | --- | --- |
+| `lab` | HL7v2 · MLLP | `LAB_IF` | ORU^R01 75% · ORM^O01 10% · ADT^A08 15% |
+| `clinic` | HL7v2 · MLLP | `CLINIC_EHR` | ADT^A08 55% · SIU^S12 45% |
+| `hospital` | HL7v2 · MLLP | `HOSP_ADT` | ADT^A01 30% · ADT^A03 20% · ADT^A08 20% · ORU^R01 20% · MDM^T02 10% |
+| `pharmacy` | HL7v2 · MLLP | `PHARM_SYS` | RDE^O11 50% · RAS^O17 35% · ADT^A08 15% |
+| `hie` | C-CDA · HTTP | — | CCD 60% · Discharge Summary 20% · Referral Note 20% |
 
 Add one in the UI with **Add source** — name it, pick a type, set `rate`
 (messages per second) and `faultRate` (0–1, the fraction deliberately corrupted).
@@ -152,6 +168,22 @@ curl -X POST localhost:4003/sources \
        "msgTypes":["ADT^A01","ADT^A03"]}'
 ```
 
+An `hie` source takes `msgTypes` from `CCD`, `Discharge Summary` and
+`Referral Note` instead. A source sends one format: an `hie` source refuses
+HL7v2 types, and the others refuse document types.
+
+```bash
+curl -X POST localhost:4003/sources \
+  -H 'content-type: application/json' \
+  -d '{"name":"Bay Area HIE","type":"hie","rate":1,"faultRate":0.05}'
+```
+
+**C-CDA documents.** Each is a C-CDA R2.1 document with a US Realm header and
+five coded sections: problems, allergies, medications, results and vital signs.
+The source's name is the custodian organization, and its patient, document and
+entry ids sit under an OID root of its own. The workspace's
+`test/ccda-traffic-generator.test.ts` runs them through the `ccda-to-fhir` mapper.
+
 **Identity.** Each source stamps its own MSH-3 (sending application) and MSH-4
 (sending facility, from the name) and draws MRNs from its own pool under its own
 assigning authority.
@@ -168,10 +200,16 @@ sees genuinely separate systems rather than one system replayed.
 
 `faultRate` is the fraction of messages deliberately broken before sending —
 truncated segments, bad field counts, unparseable timestamps and the like. The
-simulator classifies each locally, so its summary previews how the engine will
+traffic generator classifies each locally, so its summary previews how the engine will
 bucket them (`parse_error` / `map_error` / `data_quality`, or benign-but-valid).
 Set it to `0` for a clean stream, or crank it to see the dashboard's error views
 populate.
+
+C-CDA documents have faults of their own (`src/ccda/faults.ts`). Half make the
+document unreadable, so its unit fails at the convert step: a truncated body, an
+unescaped `&`, a mismatched tag, an HL7v2 message sent to the wrong endpoint.
+The rest still convert: no `recordTarget`, no patient id, a birth date in the
+year 0000, no sections. The local classification above is for HL7v2 only.
 
 ## Reproducibility
 
@@ -198,7 +236,8 @@ demos differ.
 
 ## CLI
 
-The UI is optional — the generator and sender are usable on their own.
+The UI is optional — the generator and sender are usable on their own. Both
+CLIs are HL7v2 only; C-CDA is sent by `hie` sources, from the UI or the HTTP API.
 
 ```bash
 # Generate and inspect (count, faultRate, seed)
@@ -219,6 +258,8 @@ bun test
 bun run typecheck
 ```
 
+The file export (`/export`, and **⤓ Files** in the UI) is HL7v2 only as well.
+
 `--out-dir` writes CR-separated `.hl7` files with no MLLP framing — the shape a
 folder source ingests, for testing that path without a socket.
 
@@ -232,7 +273,7 @@ folder source ingests, for testing that path without a socket.
 | POST | `/sources/:id/stream` | start / stop this source |
 | POST | `/sources/stream-all` | start / stop every source |
 | GET | `/events` | SSE — per-send ticks and counters |
-| GET | `/msg-types` | message types available for hand-picking |
+| GET | `/msg-types` | message types available for hand-picking, HL7v2 and per source type |
 | GET | `/probe?port=N` | TCP reachability check for a target port |
 | GET · POST | `/export` | folder-streamer state · write `.hl7` files to a directory |
 | POST | `/export/stream` | start / stop trickling `.hl7` files into a directory |
@@ -255,6 +296,8 @@ folder source ingests, for testing that path without a socket.
 | `src/cli.ts` | CLI generator (`bun run gen`) |
 | `src/send-cli.ts` | MLLP sender CLI, `batch` / `stream` (`bun run send`) |
 | `src/gen/` | Message synthesis (profile-driven, no real data) |
+| `src/ccda/` | C-CDA documents — `document.ts` builds one, `catalog.ts` holds the clinical codes, `faults.ts` the ways to break one |
+| `src/send/http.ts` | HTTP transport for C-CDA — one POST per document, batch and live stream |
 | `src/gen/stream.ts` | `makeGenerator` — the one seeded generate-and-maybe-corrupt used by every caller |
 | `src/send/mllp.ts` | MLLP transport — fire-and-forget, reliable (ACK-aware), live stream |
 | `src/paths.ts` | Package-relative path defaults, and the export-directory confinement |
