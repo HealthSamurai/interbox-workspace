@@ -1,5 +1,5 @@
 import type { Rng } from "./rng.ts";
-import type { NameProvider } from "./names.ts";
+import type { NameProvider } from "./name-provider.ts";
 import type { Profile } from "../profile/schema.ts";
 import { makeIdentity } from "./sample/identity.ts";
 import { BUILDERS } from "./grammar/message-types.ts";
