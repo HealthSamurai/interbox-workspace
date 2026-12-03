@@ -16,7 +16,7 @@
   "packages": {
     "@atomic-ehr/hl7v2": ["@atomic-ehr/hl7v2@0.0.1", "", { "peerDependencies": { "typescript": "^5" } }, "sha512-qUOYUX6lI9cdb98ThXBcCWqruFVFzG8H6NnOTlS2Rgg7kSenjxwpDEBh8pjvmhaiWAfUqY/B7W0+agmxIoJRWg=="],
 
-    "@health-samurai/interbox": ["@health-samurai/interbox@2.5.3", "", { "dependencies": { "@atomic-ehr/hl7v2": "^0.0.1", "fast-xml-parser": "^5.12.0", "pg-connection-string": "^2.14.0" }, "peerDependencies": { "typescript": "^5" }, "bin": { "interbox": "dist/cli.js" } }, "sha512-6BZWBp8Spzk3+3ufoaICcVY2wCf5gJQhkzCviTxmjowm0xfgguE/pTY0u1QnQW3MQooEa6pqAU2qieMFLw2cpQ=="],
+    "@health-samurai/interbox": ["@health-samurai/interbox@2.6.0", "", { "dependencies": { "@atomic-ehr/hl7v2": "^0.0.1", "fast-xml-parser": "^5.12.0", "libxml2-wasm": "0.7.2", "pg-connection-string": "^2.14.0" }, "peerDependencies": { "typescript": "^5 || ^6" }, "bin": { "interbox": "dist/cli.js" } }, "sha512-V0/H5WG3xoLi5UrenWxdBp0Six5VU/cMj+vniBueDBz3gElkQj7Qeaac0BrWuFTlFA2lo0AxNewIz7Gf34Jc3g=="],
 
     "@nodable/entities": ["@nodable/entities@3.1.0", "", {}, "sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ=="],
 
@@ -33,6 +33,8 @@
     "fast-xml-parser": ["fast-xml-parser@5.12.1", "", { "dependencies": { "@nodable/entities": "^3.1.0", "fast-xml-builder": "^1.3.2", "is-unsafe": "^2.0.3", "path-expression-matcher": "^1.6.2", "strnum": "^2.5.1", "xml-naming": "^0.3.0" }, "bin": { "fxparser": "src/cli/cli.js" } }, "sha512-wR8dO/fx+z8C5exuem1e7BKOWvjsuzvjS/tvA/Xu3Z1zQqJGcXrPzXbcAiaMgp2KjreEROcTkmnnisrcmJ2hYQ=="],
 
     "is-unsafe": ["is-unsafe@2.0.3", "", {}, "sha512-ZBllczCCO267vgdFb6Tq3pv+LhHaCiGMdr+ZsuL+OopruAg7S+3ZDs1vD0RPC0uSrkjzbraxaGjtX1YBxjPeFQ=="],
+
+    "libxml2-wasm": ["libxml2-wasm@0.7.2", "", {}, "sha512-Ek8Fdb8fIl6mBCvrMGImkOP02aDpANwus0PV827v4gobV9jnoYEHNoPTwWokt71egUBl+sng53fjZ5y2PexLqQ=="],
 
     "path-expression-matcher": ["path-expression-matcher@1.6.2", "", {}, "sha512-enSlaiat05iasnzmgNxRj8reFdj3puY2QpNgP1aPIaVfT6nn9ICuPoFlKHk8EN22HcwewshO+mN2DGbkCEOtqQ=="],
 
