@@ -123,6 +123,7 @@ services:
     ports:
       - "3001:3001" # dashboard + API (same origin)
       - "2575:2575" # MLLP ingest
+      - "3002:3002" # webhooks: POST a C-CDA document to /ccda-to-fhir
     environment:
       <<: *interbox-env
       INTERBOX_WORKSPACE_SERVICE_URL: http://workspace:3001

@@ -46,6 +46,23 @@ fault injection, and the generator CLI. It's a self-contained package with its o
 dependencies — deliberately outside the root install, so it costs you nothing if
 you never use it.
 
+## Convert C-CDA documents
+
+`src/pipelines/ccda-to-fhir/index.ts` takes a C-CDA document on a webhook and
+writes it to Aidbox as FHIR resources, with the content the Aidbox C-CDA module
+gave the same document. With the stack up:
+
+```bash
+curl -X POST -H 'Content-Type: application/xml' --data-binary @document.xml http://localhost:3002/ccda-to-fhir
+```
+
+The mappings are TypeScript, in `src/mappers/ccda-to-fhir/`:
+`rules/rules.ts` says which element of a document goes to which field of which
+resource, one line a field, and `rules/engine.ts` applies them. `VALID_FHIR` in
+the pipeline repairs what would not be valid FHIR R4, and each unit counts the
+repairs made to it by kind. A resource is stored under `<document hash>-<id>`, so the
+same document sent twice updates the same resources.
+
 ## Edit pipelines from the dashboard
 
 The dashboard's **Repository** tab browses this checkout. It can also edit it —
