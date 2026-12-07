@@ -16,7 +16,7 @@
   "packages": {
     "@atomic-ehr/hl7v2": ["@atomic-ehr/hl7v2@0.0.1", "", { "peerDependencies": { "typescript": "^5" } }, "sha512-qUOYUX6lI9cdb98ThXBcCWqruFVFzG8H6NnOTlS2Rgg7kSenjxwpDEBh8pjvmhaiWAfUqY/B7W0+agmxIoJRWg=="],
 
-    "@health-samurai/interbox": ["@health-samurai/interbox@2.6.0", "", { "dependencies": { "@atomic-ehr/hl7v2": "^0.0.1", "fast-xml-parser": "^5.12.0", "libxml2-wasm": "0.7.2", "pg-connection-string": "^2.14.0" }, "peerDependencies": { "typescript": "^5 || ^6" }, "bin": { "interbox": "dist/cli.js" } }, "sha512-V0/H5WG3xoLi5UrenWxdBp0Six5VU/cMj+vniBueDBz3gElkQj7Qeaac0BrWuFTlFA2lo0AxNewIz7Gf34Jc3g=="],
+    "@health-samurai/interbox": ["@health-samurai/interbox@2.7.0", "", { "dependencies": { "@atomic-ehr/hl7v2": "^0.0.1", "fast-xml-parser": "^5.12.0", "libxml2-wasm": "0.7.2", "pg-connection-string": "^2.14.0" }, "peerDependencies": { "typescript": "^5 || ^6" }, "bin": { "interbox": "dist/cli.js" } }, "sha512-FNLELEU3JqozcE56O7Ri0Ovdtd/Z85PJjrGuAujbGovq/2LOM7zvALCVnxqaFhWN+eY3ytqpukukYYRTRMNHJQ=="],
 
     "@nodable/entities": ["@nodable/entities@3.1.0", "", {}, "sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ=="],
 
