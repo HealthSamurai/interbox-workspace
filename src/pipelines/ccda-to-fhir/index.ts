@@ -16,7 +16,7 @@ const ccdaStored = defineStep("ccda.stored-resources", (units: Batch<ConvertedUn
 );
 
 pipeline("ccda-to-fhir")
-  .source(webhookSource({ path: "/ccda-to-fhir" }))
+  .source(webhookSource({ path: "/ccda-to-fhir", secret: env("CCDA_WEBHOOK_SECRET") }))
   .store(postgresStore({ codec: "text" }), {
     index: { patient_id: "btree", document_type: "btree" },
   })

@@ -16,6 +16,7 @@ secrets:
   data:
     DATABASE_URL: "postgres://postgres:postgres@interbox-pg:5432/interbox?sslmode=disable"
     AIDBOX_CLIENT_SECRET: "placeholder"
+    CCDA_WEBHOOK_SECRET: "placeholder"
     # INTERBOX_LICENSE left blank -> dashboard shows activation; pipeline parks (fine for a demo)
 
 database:

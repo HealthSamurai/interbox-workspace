@@ -76,8 +76,8 @@ pipeline listens on its own port. A source with its own port sends to
 A C-CDA source follows the selected target's host, but not its port: it POSTs to
 `http://<host>:<WEBHOOK_PORT><CCDA_PATH>`. Its own `targetPort`, when set,
 replaces `WEBHOOK_PORT`. A 2xx answer counts as accepted, any other status as
-rejected, and no response as unanswered. Only plain `http://` is sent, and no
-webhook secret.
+rejected, and no response as unanswered. Only plain `http://` is sent. Each
+request carries `CCDA_WEBHOOK_SECRET` in its `x-interbox-secret` header.
 
 Other environment knobs:
 
@@ -88,6 +88,7 @@ Other environment knobs:
 | `TARGETS` | the three above | MLLP targets, `label:host:port,…` |
 | `WEBHOOK_PORT` | `3002` | the engine's webhook port, where C-CDA sources POST |
 | `CCDA_PATH` | `/ccda-to-fhir` | the webhook path C-CDA sources POST to |
+| `CCDA_WEBHOOK_SECRET` | `secret` | the webhook's secret; the same value as in the workspace's `.env` |
 | `PROFILE_PATH` | this package's `fixtures/profile.json` | generator profile |
 | `PROFILE_NAME` | `default` | profile label shown in the UI |
 | `SOURCES_PATH` | this package's `data/sources.json` | where source definitions persist |
