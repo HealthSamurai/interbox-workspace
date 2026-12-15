@@ -74,6 +74,8 @@ x-interbox-env: &interbox-env
   # Client interbox authenticates as — id defaults to root; set a scoped one for least privilege.
   AIDBOX_CLIENT_ID: ${AIDBOX_CLIENT_ID:-root}
   AIDBOX_CLIENT_SECRET: ${AIDBOX_CLIENT_SECRET:-secret}
+  # What a request to the ccda-to-fhir webhook carries in the x-interbox-secret header.
+  CCDA_WEBHOOK_SECRET: ${CCDA_WEBHOOK_SECRET:-secret}
   # License: env activation (or use the dashboard's activation screen instead).
   INTERBOX_LICENSE: ${INTERBOX_LICENSE:-}
 

@@ -23,6 +23,7 @@ secrets:
     #   server param  azure.extensions = PG_TRGM,BTREE_GIST
     DATABASE_URL: "postgres://<user>:<pass>@<pg-host>.postgres.database.azure.com:5432/interbox?sslmode=require"
     AIDBOX_CLIENT_SECRET: "<aidbox-client-secret>"
+    CCDA_WEBHOOK_SECRET: "<ccda-webhook-secret>"
     INTERBOX_LICENSE: "<license-jwt-or-activate-via-dashboard>"
 
 database:

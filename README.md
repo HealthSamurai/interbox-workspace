@@ -55,8 +55,12 @@ writes it to Aidbox as FHIR resources, with the content the Aidbox C-CDA module
 gave the same document. With the stack up:
 
 ```bash
-curl -X POST -H 'Content-Type: application/xml' --data-binary @document.xml http://localhost:3002/ccda-to-fhir
+curl -X POST -H 'Content-Type: application/xml' -H 'x-interbox-secret: secret' --data-binary @document.xml http://localhost:3002/ccda-to-fhir
 ```
+
+`secret` is the dev stack's `CCDA_WEBHOOK_SECRET`. The webhook answers `401` to a
+request without it. Every deployment needs this variable: where it is unset, the
+`ccda-to-fhir` pipeline does not run.
 
 The mappings are TypeScript, in `src/mappers/ccda-to-fhir/`:
 `rules/rules.ts` says which element of a document goes to which field of which

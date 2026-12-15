@@ -15,6 +15,7 @@ const MAX_IN_FLIGHT = 32;
 // How long a finished stream waits for the answers still on their way.
 const ANSWER_LINGER_MS = 1000;
 const MAX_LAG_MS = 250;
+const WEBHOOK_SECRET = process.env.CCDA_WEBHOOK_SECRET || "secret";
 
 export interface HttpOpts {
   url: string;
@@ -26,7 +27,7 @@ export interface HttpOpts {
 export async function postDocument(body: string, opts: HttpOpts): Promise<number> {
   const response = await fetch(opts.url, {
     method: "POST",
-    headers: { "content-type": opts.contentType ?? "application/xml" },
+    headers: { "content-type": opts.contentType ?? "application/xml", "x-interbox-secret": WEBHOOK_SECRET },
     body,
     signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   });

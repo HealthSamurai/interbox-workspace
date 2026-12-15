@@ -102,9 +102,10 @@ test("an hie source targets the webhook, an HL7v2 source the MLLP port", () => {
 });
 
 /** A webhook that accepts whatever ends as a document should and refuses the rest. */
-function webhook(): { url: string; bodies: string[]; types: string[]; stop: () => void } {
+function webhook(): { url: string; bodies: string[]; types: string[]; secrets: (string | null)[]; stop: () => void } {
   const bodies: string[] = [];
   const types: string[] = [];
+  const secrets: (string | null)[] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -112,10 +113,11 @@ function webhook(): { url: string; bodies: string[]; types: string[]; stop: () =
       const body = await req.text();
       bodies.push(body);
       types.push(req.headers.get("content-type") ?? "");
+      secrets.push(req.headers.get("x-interbox-secret"));
       return new Response(null, { status: body.endsWith("</ClinicalDocument>") ? 200 : 422 });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}/ccda-to-fhir`, bodies, types, stop: () => void server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}/ccda-to-fhir`, bodies, types, secrets, stop: () => void server.stop(true) };
 }
 
 test("sendOverHttp posts each document as XML and counts accepts, refusals and silence", async () => {
@@ -126,6 +128,7 @@ test("sendOverHttp posts each document as XML and counts accepts, refusals and s
     expect(result).toEqual({ acked: 6, refused: 1, silent: 0, failed: 1, retries: 0 });
     expect(hook.bodies).toHaveLength(7);
     expect(new Set(hook.types)).toEqual(new Set(["application/xml"]));
+    expect(new Set(hook.secrets)).toEqual(new Set(["secret"]));
   } finally {
     hook.stop();
   }
