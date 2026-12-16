@@ -69,6 +69,108 @@ the pipeline repairs what would not be valid FHIR R4, and each unit counts the
 repairs made to it by kind. A resource is stored under `<document hash>-<id>`, so the
 same document sent twice updates the same resources.
 
+## Poll a FHIR server
+
+`src/pipelines/fhir-to-aidbox/index.ts` is an example that copies Encounters from
+a FHIR server to Aidbox, with the patients, practitioners and organizations they
+reference. Every minute it asks the server what is new or changed. It only reads
+from the server.
+
+It is off by default. To turn it on:
+
+1. Set `EHR_FHIR_URL`, `EHR_USER` and `EHR_PASSWORD` in `.env`. To try it without
+   an EHR, start an empty test server and use `http://ehr:8080/fhir` with any
+   user and password. It keeps its data in memory only. `interbox-workspace` here
+   is the name of this folder:
+
+   ```bash
+   docker run -d --name ehr --network interbox-workspace_default -p 8090:8080 hapiproject/hapi:latest
+   ```
+
+2. Run `docker compose up -d`, so the services get the variables.
+3. Uncomment the import in `src/pipelines/index.ts`. In this order, because with
+   one of the variables empty no pipeline of the workspace loads.
+
+`src/systems/ehr.ts` says how to sign in. It uses a user and a password; for an
+EHR that wants OAuth, change `auth` to `client-secret` or `jwt-assertion` and
+`tokenUrl` to its token endpoint, as **Systems** in the
+[docs](https://www.health-samurai.io/docs/interbox) shows.
+
+`fhirSource` in `src/sources/fhir.ts` takes the searches to poll, written as the
+server takes them, without its base URL:
+
+```ts
+fhirSource({
+  system: ehr,
+  searches: [
+    "Encounter?status=finished&_include=Encounter:subject&_include:iterate=Patient:organization",
+    "Observation?category=laboratory&_lastUpdated=ge2026-12-01T00:00:00Z",
+  ],
+  pollIntervalMs: 60_000,
+})
+```
+
+Any parameter the server knows can be in a search. The source treats these in its
+own way:
+
+| Parameter | What to do with it |
+| --- | --- |
+| `_include`, `_include:iterate` | name the references to bring along; the resources they add are delivered too |
+| `_lastUpdated=ge…` | where to start; without it the first poll reads everything |
+| `_count` | resources per request, 100 when left out |
+| `_sort` | leave it out: the source sorts by `_lastUpdated` to know where to go on from |
+
+`pollIntervalMs` says how often it asks (30 s when left out), and `overlapMs` how
+far behind the newest resource each poll starts (2 min).
+
+What to expect from it:
+
+- A page of resources and the place to go on from are stored in one transaction.
+  After a crash or a failed poll it goes on from the last page stored, and a
+  version already stored is not stored again.
+- A server can show a resource some time after its `lastUpdated`, so each poll
+  reads the last `overlapMs` again. A resource that appears even later is missed.
+- A search you edit is read from its start again. What is already stored is not
+  stored again.
+- A change to a resource that only an `_include` brings arrives with the next new
+  or changed resource that references it. To get it sooner, give its type a
+  search too. A resource that `_revinclude` brings is missed in the same way.
+- Aidbox refuses a resource while it does not have what the resource references,
+  for example when no `_include` names that reference. `limitMissingReferences` in
+  `src/senders/limit-missing-references.ts` lets the sender try `maxRetries` times,
+  30 seconds apart: about 5 minutes for 10. Then the unit ends at `error` with the
+  name of what is missing. Once Aidbox has it, retry the unit in the dashboard.
+  Raise `maxRetries` if a reference can come much later than the resource that
+  needs it, as when two searches bring them. Other failed tries count toward the
+  same limit.
+- A search that fails does not stop the ones after it, but it is an error of the
+  whole poll: the log names the search, and while it keeps failing the pause between
+  polls can be up to a minute.
+- A resource keeps the id it has on the source server. Two servers that both have
+  a `Patient/1` overwrite each other's in one Aidbox, so give each its own.
+- It does not see deletions.
+- Some EHRs refuse a search without a patient. Write one search per patient, or a
+  source of your own.
+
+For an API that is not FHIR, or an EHR like that, write the source on `pollSource`
+in `src/sources/poll.ts`. You give it a `read` that yields pages, and it stores
+each page with its cursor:
+
+```ts
+pollSource<Result, string>({
+  type: "lab-feed",
+  async *read(token = "", signal) {
+    for (let more = true; more; ) {
+      const res = await fetch(`https://lab.example.com/results?after=${encodeURIComponent(token)}`, { signal });
+      if (!res.ok) throw new Error(`the lab answered ${res.status}`);
+      const page = (await res.json()) as { results: Result[]; next: string; more: boolean };
+      ({ next: token, more } = page);
+      yield { items: page.results, cursor: token };
+    }
+  },
+});
+```
+
 ## Edit pipelines from the dashboard
 
 The dashboard's **Repository** tab browses this checkout. It can also edit it —
@@ -183,10 +285,12 @@ converter and adds one `Provenance` per message, targeting everything the
 message produced.
 
 `src/index.ts` imports every pipeline module (for its registration side effect)
-and re-exports the registry the engine reads back:
+and re-exports the registries the engine reads back, the second for the external
+APIs declared with `defineSystem`:
 
 ```ts
 import "./pipelines";
+export { SystemRegistry } from "@health-samurai/interbox";
 export { ChainRegistry } from "@health-samurai/interbox/chain";
 ```
 

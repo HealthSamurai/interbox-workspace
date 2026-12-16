@@ -76,6 +76,10 @@ x-interbox-env: &interbox-env
   AIDBOX_CLIENT_SECRET: ${AIDBOX_CLIENT_SECRET:-secret}
   # What a request to the ccda-to-fhir webhook carries in the x-interbox-secret header.
   CCDA_WEBHOOK_SECRET: ${CCDA_WEBHOOK_SECRET:-secret}
+  # The FHIR server the fhir-to-aidbox example polls, once src/pipelines/index.ts imports it.
+  EHR_FHIR_URL: ${EHR_FHIR_URL:-}
+  EHR_USER: ${EHR_USER:-}
+  EHR_PASSWORD: ${EHR_PASSWORD:-}
   # License: env activation (or use the dashboard's activation screen instead).
   INTERBOX_LICENSE: ${INTERBOX_LICENSE:-}
 
