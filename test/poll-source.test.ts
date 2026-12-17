@@ -56,3 +56,40 @@ test("without identity an item read twice is stored twice", async () => {
   await run.poll();
   expect(run.received.flat()).toEqual(["a", "a"]);
 });
+
+test("stored names the items an earlier page stored, in this poll or one before, and none that were never read", async () => {
+  const answers: string[][] = [];
+  let pages = [["a"], ["b"]];
+  const run = new SourceRun(
+    pollSource<string, never>({
+      type: "list",
+      identity: (item) => ({ key: item, version: "1" }),
+      async *read(_cursor, _signal, stored) {
+        for (const items of pages) {
+          answers.push([...(await stored(["a", "b", "c"]))].toSorted());
+          yield { items };
+        }
+      },
+    }),
+  );
+  await run.poll();
+  pages = [["c"]];
+  await run.poll();
+  expect(answers).toEqual([[], ["a"], ["a", "b"]]);
+});
+
+test("without identity stored names none, though the items are stored", async () => {
+  const answers: string[][] = [];
+  const run = new SourceRun(
+    pollSource<string, never>({
+      type: "list",
+      async *read(_cursor, _signal, stored) {
+        yield { items: ["a"] };
+        answers.push([...(await stored(["a"]))]);
+      },
+    }),
+  );
+  await run.poll();
+  expect(run.received.flat()).toEqual(["a"]);
+  expect(answers).toEqual([[]]);
+});

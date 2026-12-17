@@ -18,7 +18,7 @@ export interface PollOptions<Item, Cursor> {
   readonly pollIntervalMs?: number;
 }
 
-/** The keys, of those given, that a stored item has: `identity` gives an item its key. */
+/** The keys, of those given, of items an earlier page stored, in this poll or one before. `identity` gives an item its key, so without it there are none. */
 export type Stored = (keys: readonly string[]) => Promise<ReadonlySet<string>>;
 
 const CURSOR = "cursor";
