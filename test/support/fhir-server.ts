@@ -25,16 +25,29 @@ export const SERVER_START = Date.parse("2026-12-01T10:00:00Z");
 
 export const BASE = "https://ehr.example.com/fhir/";
 
-/** The `_include`s the server knows, each with the field it follows. It refuses others with a 400, as HAPI and Aidbox refuse one that names a field instead of a search parameter. */
-const INCLUDES: ReadonlyMap<string, string> = new Map([
-  ["Encounter:subject", "subject"],
-  ["Patient:organization", "managingOrganization"],
+interface Include {
+  /** The type whose resources the `_include` starts from. */
+  readonly type: Resource["resourceType"];
+  readonly field: string;
+}
+
+/** The `_include`s the server knows. It refuses others with a 400, as HAPI and Aidbox refuse one that names a field instead of a search parameter. */
+const INCLUDES = new Map<string, Include>([
+  ["Encounter:subject", { type: "Encounter", field: "subject" }],
+  ["Patient:organization", { type: "Patient", field: "managingOrganization" }],
 ]);
+
+/** A resource's `Type/id`, which the server stores it under and a reference names it by. */
+type ResourceKey = `${string}/${string}`;
+
+function keyOf({ resourceType, id }: Pick<Resource, "resourceType" | "id">): ResourceKey {
+  return `${resourceType}/${id}`;
+}
 
 interface Paged {
   readonly search: string;
   readonly offset: number;
-  readonly keys?: readonly string[];
+  readonly keys?: readonly ResourceKey[];
 }
 
 /** Throws what a system's call throws when the server answers 400. */
@@ -62,7 +75,7 @@ export class FhirServer {
   }
 
   put(resourceType: Resource["resourceType"], id: string, fields: object = {}, { lastUpdated }: { lastUpdated?: string } = {}): string {
-    const key = `${resourceType}/${id}`;
+    const key = keyOf({ resourceType, id });
     const version = Number(this.#resources.get(key)?.meta?.versionId ?? 0) + 1;
     this.pass(1_000);
     const instant = lastUpdated ?? new Date(this.#now).toISOString();
@@ -107,7 +120,7 @@ export class FhirServer {
     const matches = found.slice(offset, end);
     const entry = (mode: "match" | "include") => (resource: Resource): BundleEntry => ({ resource: this.#shown(resource), ...(withoutModes ? {} : { search: { mode } }) });
     const self = offset > 0 ? "?_page=0" : claimsSort ? search : type;
-    const next = `${nextKeepsSearch ? search + "&" : "?"}_page=${this.#paged.push({ search, offset: end, ...(snapshotPaging && { keys: found.map(({ resourceType, id }) => `${resourceType}/${id}`) }) }) - 1}`;
+    const next = `${nextKeepsSearch ? search + "&" : "?"}_page=${this.#paged.push({ search, offset: end, ...(snapshotPaging && { keys: found.map(keyOf) }) }) - 1}`;
     return {
       resourceType: "Bundle",
       type: "searchset",
@@ -135,9 +148,9 @@ export class FhirServer {
   #included(matches: readonly Resource[], params: URLSearchParams): Resource[] {
     const follow = (from: readonly Resource[], includes: readonly string[]): Resource[] =>
       includes.flatMap((include) => {
-        const type = include.slice(0, include.indexOf(":"));
+        const { type, field } = INCLUDES.get(include)!;
         return from.filter(({ resourceType }) => resourceType === type).flatMap((resource) => {
-          const { reference } = (resource as unknown as Record<string, { reference?: string }>)[INCLUDES.get(include)!] ?? {};
+          const { reference } = (resource as unknown as Record<string, { reference?: string }>)[field] ?? {};
           return this.#resources.get(reference ?? "") ?? [];
         });
       });
