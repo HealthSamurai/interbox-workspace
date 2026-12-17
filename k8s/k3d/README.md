@@ -2,8 +2,8 @@
 
 A **worked, runnable reference** for deploying Interbox on Kubernetes with the
 dashboard properly locked down: an internal-style **ingress**, **TLS**, and an
-**SSO login gate** in front. (The dashboard has had a login of its own since
-1.20; the workspace's `docker-compose.yaml` turns it off by default.) It runs on
+**SSO login gate** in front. (The dashboard has a login of its own; the
+workspace's `docker-compose.yaml` turns it off by default.) It runs on
 [k3d](https://k3d.io) (k3s in Docker) for local evaluation — the same chart and
 wiring you'd use on a real cluster (see [Production swaps](#production-swaps)).
 
@@ -36,7 +36,7 @@ Prereqs: `k3d`, `kubectl`, `helm`, `docker`, `openssl`.
 ./deploy.sh
 ```
 
-Then open **https://interbox.localhost:8443/** (accept the self-signed warning) and
+Then open **<https://interbox.localhost:8443/>** (accept the self-signed warning) and
 log in as **`user@interbox.local`** / **`password`**. `*.localhost` resolves to
 loopback, so no `/etc/hosts` edit is needed.
 
