@@ -200,8 +200,9 @@ pollSource<Result, string>({
 ## Edit pipelines from the dashboard
 
 The dashboard's **Repository** screen browses this checkout, and it can edit it
-too. A save goes straight into the directory compose mounts, which the workspace
-service publishes and the engine runs within a few seconds.
+too. A save goes straight into the directory compose mounts. The workspace service
+publishes it within `INTERBOX_WORKSPACE_POLL_MS` (2 seconds in compose), and the
+engine loads the new build without a restart.
 
 `INTERBOX_WORKSPACE_ACCESS=apply` in `.env` turns editing on, and `.env.example`
 already sets it, so the quick start is all it takes. Without the `.env` the
