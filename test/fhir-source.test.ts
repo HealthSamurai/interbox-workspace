@@ -1,5 +1,4 @@
 import { expect, setSystemTime, test } from "bun:test";
-import type { FhirSystem } from "@health-samurai/interbox/builtins";
 import type { Resource } from "@health-samurai/interbox/fhir";
 import { fhirSource, type FhirSourceOptions } from "../src/sources/fhir.ts";
 import { FhirServer, SERVER_START, type FhirServerOptions } from "./support/fhir-server.ts";
@@ -14,21 +13,6 @@ function polling(options: Partial<FhirSourceOptions> = {}, server: FhirServerOpt
 const encounters = (ids: readonly (string | number)[]): string[] => ids.map((id) => `Encounter/e${id} v1`);
 const range = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
 const patient = (id: string): object => ({ subject: { reference: `Patient/${id}` } });
-
-/** The server, except that reading `type` by id fails with an error of `kind`, as a system's error carries it. */
-function failing(ehr: FhirServer, type: string, kind: string): FhirSystem {
-  return {
-    get: async (path: string) => {
-      if (path.startsWith(`${type}?_id=`)) throw Object.assign(new Error(`${type} is down`), { kind });
-      return ehr.system.get(path);
-    },
-  } as unknown as FhirSystem;
-}
-
-/** The server, except that it ignores `_id`, as a server may ignore a parameter. */
-function ignoringId(ehr: FhirServer): FhirSystem {
-  return { get: async (path: string) => ehr.system.get(path.replace(/([?&])_id=[^&]*&?/, "$1")) } as unknown as FhirSystem;
-}
 
 test("the first poll stores every resource page by page, the next ones only what is new or changed", async () => {
   const { ehr, run, stored } = polling();
@@ -115,7 +99,7 @@ test("after a page that was not stored the next poll goes on from it, and stores
 });
 
 test.each([true, false])("the resources an _include adds are stored with the ones that match, when the server marks them: %p", async (marked) => {
-  const { ehr, run, stored } = polling({ searches: ["Encounter?_include=Encounter:subject&_include:iterate=Patient:managingOrganization"] }, { withoutModes: !marked });
+  const { ehr, run, stored } = polling({ searches: ["Encounter?_include=Encounter:subject&_include:iterate=Patient:organization"] }, { withoutModes: !marked });
   ehr.put("Organization", "org");
   ehr.put("Patient", "p1", { managingOrganization: { reference: "Organization/org" } });
   ehr.put("Patient", "unrelated");
@@ -160,7 +144,7 @@ test("a type the server refuses for good is left out, and the page is stored wit
   ehr.put("Patient", "p1");
   ehr.put("Organization", "org");
   ehr.put("Encounter", "e0", { ...patient("p1"), serviceProvider: { reference: "Organization/org" } });
-  run.source = fhirSource({ system: failing(ehr, "Patient", "system/fhir_rejected"), searches: ["Encounter?_count=3"] });
+  ehr.fail("Patient", "system/fhir_rejected");
   await run.poll();
   expect(stored()).toEqual(["Encounter/e0 v1", "Organization/org v1"]);
 });
@@ -173,11 +157,11 @@ test("a page whose reference cannot be read now is read again by the next poll, 
   ehr.pass(3_600_000);
   ehr.put("Encounter", "e1");
   ehr.put("Observation", "o0");
-  run.source = fhirSource({ system: failing(ehr, "Patient", "system/fhir_unreachable"), searches });
+  ehr.fail("Patient", "system/fhir_unreachable");
   await expect(run.poll()).rejects.toThrow("Patient is down");
   expect(stored()).toEqual(["Observation/o0 v1"]);
 
-  run.source = fhirSource({ system: ehr.system, searches });
+  ehr.recover();
   await run.poll();
   expect(stored()).toEqual(["Observation/o0 v1", "Encounter/e0 v1", "Encounter/e1 v1", "Patient/p1 v1"]);
 });
@@ -209,11 +193,10 @@ test("references are read 50 ids a request, and a page the server cuts short is 
 });
 
 test("a server that ignores _id gives no more than the resources asked for", async () => {
-  const { ehr, run, stored } = polling();
+  const { ehr, run, stored } = polling({}, { ignoresId: true });
   ehr.put("Practitioner", "asked");
   for (const i of range(5)) ehr.put("Practitioner", `other${i}`);
   ehr.put("Encounter", "e0", { participant: [{ individual: { reference: "Practitioner/asked" } }] });
-  run.source = fhirSource({ system: ignoringId(ehr), searches: ["Encounter?_count=3"] });
   await run.poll();
   expect(stored()).toEqual(["Encounter/e0 v1", "Practitioner/asked v1"]);
   expect(ehr.requests.filter((request) => request.startsWith("Practitioner"))).toHaveLength(2);

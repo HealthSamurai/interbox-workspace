@@ -372,6 +372,14 @@ dashboard API at `INTERBOX_PUBLIC_URL`. Only those Aidbox credentials and
 `E2E_TIMEOUT_MS` (90 seconds by default) is how long each check waits for its
 result.
 
+`bun run fhir-contract` checks what the in-memory FHIR server of the `fhirSource`
+tests claims about HAPI and Aidbox against the real servers. Set
+`FHIR_CONTRACT_HAPI_URL` and `FHIR_CONTRACT_AIDBOX_URL` to their FHIR base URLs,
+such as `http://localhost:8090/fhir` for the test server in
+[Poll a FHIR server](#poll-a-fhir-server) and `http://localhost:8080/fhir` for the
+stack's Aidbox, which it signs in to as `AIDBOX_CLIENT_ID` / `AIDBOX_CLIENT_SECRET`.
+A server without a URL is skipped.
+
 ## Track upstream releases
 
 In a copy of this repo, a daily job keeps one PR open from the `upstream-sync`

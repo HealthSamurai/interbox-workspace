@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "e2e": "bun test ./e2e/hl7-to-aidbox.e2e.ts",
+    "fhir-contract": "bun test ./test/fhir-server.contract.test.ts",
     "interbox-cli": "interbox",
     "traffic-generator": "bun install --cwd utils/traffic-generator && bun run --cwd utils/traffic-generator ui"
   },

@@ -27,6 +27,40 @@ jobs:
       # utils/traffic-generator/ — that package is checked by the job below.
       - run: bun test
 
+  # Checks what the in-memory FHIR server of the fhirSource tests claims about
+  # HAPI and Aidbox against the real servers. Canonical repo only, like
+  # guard-version: a copy of this template needs neither the check nor an
+  # Aidbox license. Without the AIDBOX_LICENSE secret, as on a pull request
+  # from a fork, it checks HAPI alone. The actions are pinned because the job
+  # holds that secret.
+  fhir-contract:
+    if: github.server_url == 'https://github.com' && github.repository == 'HealthSamurai/interbox-workspace'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
+      - run: docker run -d -p 8090:8080 hapiproject/hapi:latest
+      - id: aidbox
+        name: Start Aidbox
+        env:
+          AIDBOX_LICENSE: ${{ secrets.AIDBOX_LICENSE }}
+        run: |
+          if [ -z "$AIDBOX_LICENSE" ]; then
+            echo "::notice::No AIDBOX_LICENSE secret, so the contract checks HAPI alone."
+            exit 0
+          fi
+          docker compose up -d --wait aidbox
+          echo "url=http://localhost:8080/fhir" >> "$GITHUB_OUTPUT"
+      - name: Wait for HAPI
+        run: timeout 300 sh -c 'until curl -sf http://localhost:8090/fhir/metadata > /dev/null; do sleep 5; done'
+      - run: bun run fhir-contract
+        env:
+          FHIR_CONTRACT_HAPI_URL: http://localhost:8090/fhir
+          FHIR_CONTRACT_AIDBOX_URL: ${{ steps.aidbox.outputs.url }}
+
   # The bundled traffic generator (utils/traffic-generator) is a self-contained
   # package with its own lockfile, so it installs and checks separately. Keeping
   # it out of the root install is deliberate: a workspace user who never touches

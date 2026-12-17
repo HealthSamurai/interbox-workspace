@@ -13,11 +13,16 @@ export interface FhirServerOptions {
   readonly nextKeepsSearch?: boolean;
   /** The server answers at most this many resources a page, whatever `_count` asks, as a server may. */
   readonly maxCount?: number;
+  /** The server ignores `_id`, as a server may ignore a parameter. */
+  readonly ignoresId?: boolean;
 }
 
 export const SERVER_START = Date.parse("2026-12-01T10:00:00Z");
 
-const BASE = "https://ehr.example.com/fhir/";
+export const BASE = "https://ehr.example.com/fhir/";
+
+/** The fields of the search parameters an `_include` names, where the two differ. */
+const FIELDS: Readonly<Record<string, string>> = { organization: "managingOrganization" };
 
 interface Paged {
   readonly search: string;
@@ -25,14 +30,16 @@ interface Paged {
 }
 
 /**
- * A FHIR server in memory. It pages by offset over the live data, as Aidbox and HAPI do, so a write between two pages moves the rest.
+ * A FHIR server in memory. It pages by offset over the live data, as Aidbox does, so a write between two pages moves the rest. HAPI pages over what its first page found.
  * `_include=Encounter:subject` follows the `subject` field, and `:iterate` goes on from the resources already included.
+ * fhir-server.contract.test.ts checks what it claims about Aidbox and HAPI against them.
  */
 export class FhirServer {
   /** The searches asked for, decoded. One that followed a `next` link ends in `from <offset>`. */
   readonly requests: string[] = [];
   readonly #resources = new Map<string, Resource>();
   readonly #paged: Paged[] = [];
+  readonly #faults = new Map<string, string>();
   #now = SERVER_START;
 
   constructor(private readonly options: FhirServerOptions = {}) {}
@@ -51,6 +58,15 @@ export class FhirServer {
     return instant;
   }
 
+  /** Requests for `type` fail with an error of `kind`, as a system's error carries it, until `recover`. */
+  fail(type: string, kind: string): void {
+    this.#faults.set(type, kind);
+  }
+
+  recover(): void {
+    this.#faults.clear();
+  }
+
   get system(): FhirSystem {
     return { get: async (path: string) => this.#get(path) } as unknown as FhirSystem;
   }
@@ -64,10 +80,12 @@ export class FhirServer {
   }
 
   #search(search: string, offset: number): Bundle | undefined {
-    const { ignoresSort = false, claimsSort = !ignoresSort, withoutModes = false, nextKeepsSearch = false, maxCount = Infinity } = this.options;
+    const { ignoresSort = false, claimsSort = !ignoresSort, withoutModes = false, nextKeepsSearch = false, maxCount = Infinity, ignoresId = false } = this.options;
     const { pathname, searchParams: params } = new URL(search, BASE);
     const type = pathname.split("/").at(-1)!;
     this.requests.push(`${decodeURIComponent(search)}${offset === 0 ? "" : ` from ${offset}`}`);
+    const kind = this.#faults.get(type);
+    if (kind !== undefined) throw Object.assign(new Error(`${type} is down`), { kind });
     if (params.has("unknown")) return undefined;
 
     const bounds = params.getAll("_lastUpdated");
@@ -75,7 +93,7 @@ export class FhirServer {
     const found = [...this.#resources.values()]
       .filter(({ resourceType }) => resourceType === type)
       .filter((resource) => !params.has("status") || (resource as { status?: string }).status === params.get("status"))
-      .filter(({ id }) => !params.has("_id") || params.get("_id")!.split(",").includes(id!))
+      .filter(({ id }) => ignoresId || !params.has("_id") || params.get("_id")!.split(",").includes(id!))
       .filter(({ meta }) => bounds.every((bound) => {
         const behind = Date.parse(meta!.lastUpdated!) - Date.parse(bound.slice(2));
         return bound.startsWith("ge") ? behind >= 0 : behind < 0;
@@ -98,9 +116,9 @@ export class FhirServer {
   #included(matches: readonly Resource[], params: URLSearchParams): Resource[] {
     const follow = (from: readonly Resource[], includes: readonly string[]): Resource[] =>
       includes.flatMap((include) => {
-        const [type, field] = include.split(":") as [string, string];
+        const [type, param] = include.split(":") as [string, string];
         return from.filter(({ resourceType }) => resourceType === type).flatMap((resource) => {
-          const { reference } = (resource as unknown as Record<string, { reference?: string }>)[field] ?? {};
+          const { reference } = (resource as unknown as Record<string, { reference?: string }>)[FIELDS[param] ?? param] ?? {};
           return this.#resources.get(reference ?? "") ?? [];
         });
       });

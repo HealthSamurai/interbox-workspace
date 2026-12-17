@@ -107,7 +107,7 @@ function parseSearch(written: string): Search {
 
 async function getPage(system: FhirSystem, type: string, path: string): Promise<SearchPage> {
   const bundle = await system.get<Bundle<Resource>>(path);
-  if (bundle === undefined) throw new Error(`fhirSource: the server answered 404 to ${path}. Aidbox does so for a parameter or an _include it does not know`);
+  if (bundle === undefined) throw new Error(`fhirSource: the server answered 404 to ${path}. Aidbox does so for a parameter it does not know`);
   return pageOf(bundle, type);
 }
 
