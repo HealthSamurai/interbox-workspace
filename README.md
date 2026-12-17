@@ -79,9 +79,12 @@ twice updates the same resources.
 ## Poll a FHIR server
 
 `src/pipelines/fhir-to-aidbox/index.ts` is an example that copies Encounters from
-a FHIR server to Aidbox, with the patients, practitioners and organizations they
-reference. Every minute it asks the server what is new or changed. It only reads
-from the server.
+a FHIR server to Aidbox, with the patients, practitioners, organizations and
+locations they reference. Its `_include` brings most of them with the Encounters,
+and `readReferences` reads the rest by id. A reference to any other type, such as
+a Condition, is not followed, and Aidbox refuses the Encounter that holds it, as
+below. Every minute it asks the server what is new or changed. It only reads from
+the server.
 
 It is off by default. To turn it on:
 

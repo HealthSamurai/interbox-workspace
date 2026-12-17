@@ -10,6 +10,7 @@ pipeline("fhir-to-aidbox")
     fhirSource({
       system: ehr,
       searches: ["Encounter?_include=Encounter:subject&_include=Encounter:participant&_include=Encounter:service-provider&_include:iterate=Patient:organization"],
+      readReferences: ["Patient", "Practitioner", "Organization", "Location"],
       pollIntervalMs: 60_000,
     }),
   )
