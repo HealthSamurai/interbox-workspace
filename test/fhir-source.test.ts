@@ -25,6 +25,11 @@ function failing(ehr: FhirServer, type: string, kind: string): FhirSystem {
   } as unknown as FhirSystem;
 }
 
+/** The server, except that it ignores `_id`, as a server may ignore a parameter. */
+function ignoringId(ehr: FhirServer): FhirSystem {
+  return { get: async (path: string) => ehr.system.get(path.replace(/([?&])_id=[^&]*&?/, "$1")) } as unknown as FhirSystem;
+}
+
 test("the first poll stores every resource page by page, the next ones only what is new or changed", async () => {
   const { ehr, run, stored } = polling();
   for (const i of range(7)) ehr.put("Encounter", `e${i}`);
@@ -160,7 +165,7 @@ test("a type the server refuses for good is left out, and the page is stored wit
   expect(stored()).toEqual(["Encounter/e0 v1", "Organization/org v1"]);
 });
 
-test("a reference that cannot be read now leaves its page, and the pages of the searches after it, to the next poll", async () => {
+test("a page whose reference cannot be read now is read again by the next poll, though the searches after it store theirs", async () => {
   const searches = ["Encounter?_count=3", "Observation"];
   const { ehr, run, stored } = polling({ searches });
   ehr.put("Patient", "p1");
@@ -187,6 +192,31 @@ test("only a reference the server can be asked for by id is read", async () => {
   });
   await run.poll();
   expect(ehr.requests.filter((request) => request.includes("_id="))).toEqual(["Location?_id=l1&_count=1"]);
+});
+
+test("references are read 50 ids a request, and a page the server cuts short is followed to its end", async () => {
+  const { ehr, run, stored } = polling({}, { maxCount: 30 });
+  const ids = range(60).map((i) => `pr${i}`);
+  for (const id of ids) ehr.put("Practitioner", id);
+  ehr.put("Encounter", "e0", { participant: ids.map((id) => ({ individual: { reference: `Practitioner/${id}` } })) });
+  await run.poll();
+  expect(ehr.requests.filter((request) => request.includes("_id=")).map((request) => request.replace(/_id=[^&]*/, "_id=…"))).toEqual([
+    "Practitioner?_id=…&_count=50",
+    "Practitioner?_id=…&_count=50 from 30",
+    "Practitioner?_id=…&_count=10",
+  ]);
+  expect(stored().toSorted()).toEqual(["Encounter/e0 v1", ...ids.map((id) => `Practitioner/${id} v1`)].toSorted());
+});
+
+test("a server that ignores _id gives no more than the resources asked for", async () => {
+  const { ehr, run, stored } = polling();
+  ehr.put("Practitioner", "asked");
+  for (const i of range(5)) ehr.put("Practitioner", `other${i}`);
+  ehr.put("Encounter", "e0", { participant: [{ individual: { reference: "Practitioner/asked" } }] });
+  run.source = fhirSource({ system: ignoringId(ehr), searches: ["Encounter?_count=3"] });
+  await run.poll();
+  expect(stored()).toEqual(["Encounter/e0 v1", "Practitioner/asked v1"]);
+  expect(ehr.requests.filter((request) => request.startsWith("Practitioner"))).toHaveLength(2);
 });
 
 test("an included resource is stored again only once it has changed", async () => {

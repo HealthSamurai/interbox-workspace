@@ -17,7 +17,10 @@ export interface FhirSourceOptions {
   readonly overlapMs?: number;
 }
 
-/** The newest `lastUpdated` each search has found. A search that was edited is read from its start. */
+/**
+ * Where each search goes on from: the newest `lastUpdated` it has found, or on a server that ignores `_sort`, when its last pass started.
+ * A search that was edited is read from its start.
+ */
 type Cursor = Readonly<Record<string, string>>;
 
 interface Search {
@@ -140,13 +143,16 @@ async function readAll(system: FhirSystem, keys: readonly string[]): Promise<Res
   for (const [type, ofType] of Map.groupBy(keys, (key) => key.slice(0, key.indexOf("/")))) {
     for (let at = 0; at < ofType.length; at += IDS_PER_SEARCH) {
       const ids = ofType.slice(at, at + IDS_PER_SEARCH).map((key) => key.slice(type.length + 1));
+      const asked = new Set(ids);
       try {
         for (let path: string | undefined = `${type}?_id=${ids.join(",")}&_count=${ids.length}`; path !== undefined; ) {
           const bundle = await system.get<Bundle<Resource>>(path);
           if (bundle === undefined) break;
           const page = pageOf(bundle, type);
-          found.push(...page.matches);
-          path = page.next && pathOf(page.next, type);
+          const matches = page.matches.filter(({ id }) => asked.has(id ?? ""));
+          found.push(...matches);
+          // A server that ignores `_id` answers with resources not asked for, and its next pages hold only more of them.
+          path = matches.length === page.matches.length && page.next !== undefined ? pathOf(page.next, type) : undefined;
         }
       } catch (error) {
         if (!isRefusal(error)) throw error;

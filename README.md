@@ -72,9 +72,9 @@ same document sent twice updates the same resources.
 ## Poll a FHIR server
 
 `src/pipelines/fhir-to-aidbox/index.ts` is an example that copies Encounters from
-a FHIR server to Aidbox, with the patients, practitioners and organizations they
-reference. Every minute it asks the server what is new or changed. It only reads
-from the server.
+a FHIR server to Aidbox, with everything they reference: patients, practitioners,
+organizations, and what those reference in turn. Every minute it asks the server
+what is new or changed. It only reads from the server.
 
 It is off by default. To turn it on:
 
@@ -139,7 +139,12 @@ What to expect from it:
   id, with what that resource references in turn, and stored with the page. A
   resource stored before is not read again, and an `_include` saves the request.
   Only a reference written as `Type/id` is followed, not a `#contained` one, an
-  absolute URL, a conditional reference or an identifier.
+  absolute URL, a conditional reference or an identifier. The first poll of a
+  server can therefore copy many more resources than the searches find, such as
+  the Conditions and ServiceRequests an Encounter references.
+- The source does not ask Aidbox what it holds. A resource Aidbox already has, but
+  this source has not stored, is read and written once more, as after taking over
+  from another reader.
 - Aidbox refuses a resource while it does not have what the resource references:
   a resource the server does not have, or refuses for good, as it does a type the
   token's scopes leave out. `limitMissingReferences` in
@@ -153,8 +158,9 @@ What to expect from it:
   now fails its search the same way, and the next poll reads it again.
 - A server that ignores `_sort` leaves it out of its `self` link, as FHIR asks. The
   source then reads such a search to its end before it saves the place, and the
-  next poll starts from when this one did. A server whose `self` link lists a
-  `_sort` it ignored can make the source miss resources.
+  next poll starts from when this one did, by the engine's clock. If that clock is
+  ahead of the server's by more than `overlapMs`, updates are missed. A server
+  whose `self` link lists a `_sort` it ignored can make the source miss resources.
 - A resource keeps the id it has on the source server. Two servers that both have
   a `Patient/1` overwrite each other's in one Aidbox, so give each its own.
 - It does not see deletions.

@@ -11,6 +11,8 @@ export interface FhirServerOptions {
   readonly withoutModes?: boolean;
   /** The `next` link keeps the search in it, as Aidbox's does. Without it the link is the base URL with a token, as HAPI's is. */
   readonly nextKeepsSearch?: boolean;
+  /** The server answers at most this many resources a page, whatever `_count` asks, as a server may. */
+  readonly maxCount?: number;
 }
 
 export const SERVER_START = Date.parse("2026-12-01T10:00:00Z");
@@ -62,7 +64,7 @@ export class FhirServer {
   }
 
   #search(search: string, offset: number): Bundle | undefined {
-    const { ignoresSort = false, claimsSort = !ignoresSort, withoutModes = false, nextKeepsSearch = false } = this.options;
+    const { ignoresSort = false, claimsSort = !ignoresSort, withoutModes = false, nextKeepsSearch = false, maxCount = Infinity } = this.options;
     const { pathname, searchParams: params } = new URL(search, BASE);
     const type = pathname.split("/").at(-1)!;
     this.requests.push(`${decodeURIComponent(search)}${offset === 0 ? "" : ` from ${offset}`}`);
@@ -80,7 +82,7 @@ export class FhirServer {
       }));
     if (!ignoresSort) found.sort((a, b) => Date.parse(a.meta!.lastUpdated!) - Date.parse(b.meta!.lastUpdated!) || a.id!.localeCompare(b.id!));
 
-    const end = offset + Number(params.get("_count") ?? 20);
+    const end = offset + Math.min(Number(params.get("_count") ?? 20), maxCount);
     const matches = found.slice(offset, end);
     const entry = (mode: "match" | "include") => (resource: Resource): BundleEntry => ({ resource: this.#shown(resource), ...(withoutModes ? {} : { search: { mode } }) });
     const self = offset > 0 ? "?_page=0" : claimsSort ? search : type;
