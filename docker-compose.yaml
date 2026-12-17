@@ -51,23 +51,22 @@ x-interbox-env: &interbox-env
   INTERBOX_WORKSPACE_ACCESS: ${INTERBOX_WORKSPACE_ACCESS:-read}
 
   # ── Dashboard sign-in ──────────────────────────────────────────────────
-  # From 1.20 the dashboard has a login of its own, ON by default. It is
-  # turned OFF here, because this is a dev stack on your own machine and a
-  # login you have to set up before `docker compose up` works is a login
-  # people will disable rather than configure.
+  # The dashboard has a login of its own, on by default. This dev stack for
+  # your own machine turns it off, because a login you must set up before
+  # `docker compose up` works is one people disable rather than configure.
   #
-  # That trade is only right on loopback. If this stack ever becomes
-  # reachable by anyone else — a shared box, a tailnet, a port forward —
-  # set INTERBOX_AUTH_ENABLED=true and a password in .env. Both, not one:
-  # the gate refuses to start with nothing able to sign in, and the
-  # dashboard reaches message content, a SQL console and a shell agent.
+  # That is safe only while nobody else can reach the stack. If anyone can,
+  # through a shared box, a tailnet or a port forward, set
+  # INTERBOX_AUTH_ENABLED=true and a password in .env. Set both, because the
+  # gate refuses to start when nothing can sign in. The dashboard reaches
+  # message content, a SQL console and a shell agent.
   INTERBOX_AUTH_ENABLED: ${INTERBOX_AUTH_ENABLED:-false}
   INTERBOX_AUTH_ADMIN_PASSWORD: ${INTERBOX_AUTH_ADMIN_PASSWORD:-}
-  # Required from 1.20 whether or not the login is on: it is also the origin
-  # the API answers for, and a request arriving with any other Host is
-  # refused. Change it if you reach the dashboard as anything other than
-  # localhost — the port is published on every interface, so visiting
-  # http://<your-lan-ip>:3001 while this says localhost answers 421.
+  # Required whether or not the login is on, because it is also the origin the
+  # API answers for. The API refuses a request with any other Host. The port is
+  # published on every interface, so if you reach the dashboard as anything but
+  # localhost, such as http://<your-lan-ip>:3001, set this to that origin, or
+  # every request answers 421.
   INTERBOX_PUBLIC_URL: ${INTERBOX_PUBLIC_URL:-http://localhost:3001}
   # Pipeline sender target.
   AIDBOX_URL: http://aidbox:8080
@@ -85,11 +84,10 @@ x-interbox-env: &interbox-env
 
 services:
   pg:
-    # Single Postgres 18 cluster shared by Interbox and Aidbox — each owns its own
-    # database (interbox, aidbox). Both apps create their own database on first boot
-    # (Aidbox always; the engine since 1.4.0), so no init SQL is needed.
-    # Interbox needs only pg_trgm + btree_gist (bundled contrib); Aidbox wants
-    # pg_stat_statements, preloaded below.
+    # One Postgres 18 cluster shared by Interbox and Aidbox, each in its own
+    # database (interbox, aidbox). Both create their database on first boot, so no
+    # init SQL is needed. Interbox needs only pg_trgm and btree_gist (bundled
+    # contrib); Aidbox wants pg_stat_statements, preloaded below.
     image: postgres:18
     # Postgres parallel query allocates DSM segments in /dev/shm; Docker's 64MB
     # default overflows when the dashboard fans out parallel facet aggregates.
