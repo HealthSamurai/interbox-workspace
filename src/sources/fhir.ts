@@ -11,6 +11,11 @@ export interface FhirSourceOptions {
    * `_lastUpdated=ge…` says where to start, and `_count` is 100 when unset. `_sort` is the source's own.
    */
   readonly searches: readonly string[];
+  /**
+   * Types to read by id when a page references a resource of one that the page does not hold and the source has not stored, and so on along what those reference.
+   * None when unset: only what the searches and their `_include` find is stored.
+   */
+  readonly readReferences?: readonly Resource["resourceType"][];
   /** 30 seconds when unset. */
   readonly pollIntervalMs?: number;
   /** How far behind the newest resource each poll starts: a server can show a resource some time after its `lastUpdated`. */
@@ -37,8 +42,9 @@ interface SearchPage {
   readonly next: string | undefined;
 }
 
-/** Polls a FHIR server for what its searches find new or changed, with the resources those reference. It only reads. A search that fails does not stop the ones after it. */
-export function fhirSource({ system, searches, pollIntervalMs, overlapMs = 120_000 }: FhirSourceOptions): ChainSource<readonly Resource[]> {
+/** Polls a FHIR server for what its searches find new or changed, and with `readReferences` for what those reference. It only reads. A search that fails does not stop the ones after it. */
+export function fhirSource({ system, searches, readReferences = [], pollIntervalMs, overlapMs = 120_000 }: FhirSourceOptions): ChainSource<readonly Resource[]> {
+  const readable = new Set<string>(readReferences);
   return pollSource<Resource, Cursor>({
     type: "fhir",
     identity: (resource) => ({ key: keyOf(resource), version: versionOf(resource) }),
@@ -50,7 +56,7 @@ export function fhirSource({ system, searches, pollIntervalMs, overlapMs = 120_0
         try {
           for await (const { items, newest } of pagesOf(system, parseSearch(search), cursor[search], overlapMs)) {
             // Before the cursor moves: the pages of the searches after this one store it too.
-            const referenced = await referencedBy(system, items, stored);
+            const referenced = await referencedBy(system, items, readable, stored);
             if (newest !== undefined) cursor = { ...cursor, [search]: newest };
             yield { items: [...items, ...referenced], cursor };
           }
@@ -111,12 +117,12 @@ async function getPage(system: FhirSystem, type: string, path: string): Promise<
   return pageOf(bundle, type);
 }
 
-/** What `resources` reference and neither hold nor had stored before, read from the server, and what that references in turn. */
-async function referencedBy(system: FhirSystem, resources: readonly Resource[], stored: Stored): Promise<Resource[]> {
+/** What `resources` reference of the `readable` types and neither hold nor had stored before, read from the server, and what that references in turn. */
+async function referencedBy(system: FhirSystem, resources: readonly Resource[], readable: ReadonlySet<string>, stored: Stored): Promise<Resource[]> {
   const seen = new Set(resources.map(keyOf));
   const found: Resource[] = [];
   for (let from = resources; ; ) {
-    const wanted = [...new Set(from.flatMap(referencesOf))].filter((key) => !seen.has(key));
+    const wanted = [...new Set(from.flatMap(referencesOf))].filter((key) => !seen.has(key) && readable.has(typeOfKey(key)));
     if (wanted.length === 0) return found;
     for (const key of wanted) seen.add(key);
     const known = await stored(wanted);
@@ -140,7 +146,7 @@ const IDS_PER_SEARCH = 50;
 /** Reads `keys` with `_id` searches. What the server does not have, or refuses for good, is left out: the sender then names it. */
 async function readAll(system: FhirSystem, keys: readonly string[]): Promise<Resource[]> {
   const found: Resource[] = [];
-  for (const [type, ofType] of Map.groupBy(keys, (key) => key.slice(0, key.indexOf("/")))) {
+  for (const [type, ofType] of Map.groupBy(keys, typeOfKey)) {
     for (let at = 0; at < ofType.length; at += IDS_PER_SEARCH) {
       const ids = ofType.slice(at, at + IDS_PER_SEARCH).map((key) => key.slice(type.length + 1));
       const asked = new Set(ids);
@@ -189,6 +195,10 @@ function pathOf(link: string, type: string): string {
 function isInOrder(resources: readonly Resource[]): boolean {
   const times = resources.map(({ meta }) => timeOf(meta?.lastUpdated));
   return times.every((time, i) => time > -Infinity && time >= (times[i - 1] ?? time));
+}
+
+function typeOfKey(key: string): string {
+  return key.slice(0, key.indexOf("/"));
 }
 
 function keyOf({ resourceType, id }: Resource): string {

@@ -79,9 +79,9 @@ twice updates the same resources.
 ## Poll a FHIR server
 
 `src/pipelines/fhir-to-aidbox/index.ts` is an example that copies Encounters from
-a FHIR server to Aidbox, with everything they reference: patients, practitioners,
-organizations, and what those reference in turn. Every minute it asks the server
-what is new or changed. It only reads from the server.
+a FHIR server to Aidbox, with the patients, practitioners and organizations they
+reference. Every minute it asks the server what is new or changed. It only reads
+from the server.
 
 It is off by default. To turn it on:
 
@@ -113,6 +113,7 @@ fhirSource({
     "Encounter?status=finished&_include=Encounter:subject&_include:iterate=Patient:organization",
     "Observation?category=laboratory&_lastUpdated=ge2026-12-01T00:00:00Z",
   ],
+  readReferences: ["Practitioner", "Location"],
   pollIntervalMs: 60_000,
 })
 ```
@@ -122,13 +123,15 @@ own way:
 
 | Parameter | What to do with it |
 | --- | --- |
-| `_include`, `_include:iterate` | name the references to bring in the same request; what no `_include` names is read by id |
+| `_include`, `_include:iterate` | name the references to bring along; what no `_include` names is copied only if `readReferences` lists its type |
 | `_lastUpdated=ge…` | where to start; without it the first poll reads everything |
 | `_count` | resources per request, 100 when left out |
 | `_sort` | leave it out; the source sorts by `_lastUpdated` to know where to go on from |
 
-`pollIntervalMs` says how often it asks (30 s when left out), and `overlapMs` how
-far behind the newest resource each poll starts (2 min).
+`readReferences` lists the types to read by id when a page references a resource
+it does not hold. Left out, nothing is read by id. `pollIntervalMs` says how often
+it asks (30 s when left out), and `overlapMs` how far behind the newest resource
+each poll starts (2 min).
 
 What to expect from it:
 
@@ -142,27 +145,30 @@ What to expect from it:
 - A change to a resource that only an `_include` brings arrives with the next new
   or changed resource that references it. To get it sooner, give its type a
   search too. A resource that `_revinclude` brings is missed in the same way.
-- A resource that a page references and does not hold is read from the server by
-  id, with what that resource references in turn, and stored with the page. A
+- With `readReferences`, a resource of a type it lists that a page references and
+  does not hold is read from the server by id, and stored with the page. So is
+  what that resource references in turn, if `readReferences` lists its type too. A
   resource stored before is not read again, and an `_include` saves the request.
   Only a reference written as `Type/id` is followed, not a `#contained` one, an
   absolute URL, a conditional reference or an identifier. The first poll of a
-  server can therefore copy many more resources than the searches find, such as
-  the Conditions and ServiceRequests an Encounter references.
+  server can copy many more resources than the searches find, so list only the
+  types you need.
 - The source does not ask Aidbox what it holds. A resource Aidbox already has, but
   this source has not stored, is read and written once more, as after taking over
   from another reader.
 - Aidbox refuses a resource while it does not have what the resource references:
-  a resource the server does not have, or refuses for good, as it does a type the
-  token's scopes leave out. `limitMissingReferences` in
+  a resource that neither an `_include` nor `readReferences` brings, one the server
+  does not have, or one it refuses for good, as it does a type the token's scopes
+  leave out. `limitMissingReferences` in
   `src/senders/limit-missing-references.ts` lets the sender try `maxRetries` times,
   30 seconds apart: about 5 minutes for 10. Then the unit ends at `error` with the
   name of what is missing. Once Aidbox has it, retry the unit in the dashboard.
   Other failed tries count toward the same limit.
 - A search that fails does not stop the ones after it, but it is an error of the
   whole poll. The log names the search, and while it keeps failing the pause
-  between polls can be up to a minute. A page whose references the server cannot give for
-  now fails its search the same way, and the next poll reads it again.
+  between polls can be up to a minute. With `readReferences`, a page whose
+  references the server cannot give for now fails its search the same way, and the
+  next poll reads it again.
 - A server that ignores `_sort` leaves it out of its `self` link, as FHIR asks. The
   source then reads such a search to its end before it saves the place, and the
   next poll starts from when this one did, by the engine's clock. If that clock is

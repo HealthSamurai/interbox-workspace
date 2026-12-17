@@ -124,7 +124,7 @@ test.each([true, false])("the resources an _include adds are stored with the one
 });
 
 test("a resource a page references but does not hold is fetched with what it references in turn, and stored with that page", async () => {
-  const { ehr, run } = polling();
+  const { ehr, run } = polling({ readReferences: ["Patient", "Organization"] });
   ehr.put("Organization", "org");
   ehr.put("Patient", "p1", { managingOrganization: { reference: "Organization/org" } });
   ehr.put("Encounter", "e0", patient("p1"));
@@ -132,8 +132,29 @@ test("a resource a page references but does not hold is fetched with what it ref
   expect(run.received.map((page) => page.map(({ resourceType, id }) => `${resourceType}/${id}`))).toEqual([["Encounter/e0", "Patient/p1", "Organization/org"]]);
 });
 
-test("a reference stored before is not read again", async () => {
+test("without readReferences a reference no _include names is not read, and the page is stored without it", async () => {
   const { ehr, run, stored } = polling();
+  ehr.put("Patient", "p1");
+  ehr.put("Encounter", "e0", patient("p1"));
+  await run.poll();
+  expect(ehr.requests.filter((request) => request.includes("_id="))).toEqual([]);
+  expect(stored()).toEqual(["Encounter/e0 v1"]);
+});
+
+test("only the types readReferences names are read, and what a type it leaves out references is not reached", async () => {
+  const { ehr, run, stored } = polling({ readReferences: ["Patient", "Organization"] });
+  ehr.put("Organization", "org");
+  ehr.put("Organization", "behind-location");
+  ehr.put("Patient", "p1", { managingOrganization: { reference: "Organization/org" } });
+  ehr.put("Location", "l1", { managingOrganization: { reference: "Organization/behind-location" } });
+  ehr.put("Encounter", "e0", { ...patient("p1"), location: [{ location: { reference: "Location/l1" } }] });
+  await run.poll();
+  expect(ehr.requests.filter((request) => request.includes("_id="))).toEqual(["Patient?_id=p1&_count=1", "Organization?_id=org&_count=1"]);
+  expect(stored()).toEqual(["Encounter/e0 v1", "Patient/p1 v1", "Organization/org v1"]);
+});
+
+test("a reference stored before is not read again", async () => {
+  const { ehr, run, stored } = polling({ readReferences: ["Patient"] });
   ehr.put("Patient", "p1");
   ehr.put("Encounter", "e0", patient("p1"));
   await run.poll();
@@ -145,7 +166,7 @@ test("a reference stored before is not read again", async () => {
 });
 
 test("a reference the server does not have is left out, and the page is stored without it", async () => {
-  const { ehr, run, stored } = polling();
+  const { ehr, run, stored } = polling({ readReferences: ["Patient", "Organization"] });
   ehr.put("Organization", "org");
   ehr.put("Encounter", "e0", { ...patient("p1"), serviceProvider: { reference: "Organization/org" } });
   await run.poll();
@@ -153,7 +174,7 @@ test("a reference the server does not have is left out, and the page is stored w
 });
 
 test("a type the server refuses for good is left out, and the page is stored without it", async () => {
-  const { ehr, run, stored } = polling();
+  const { ehr, run, stored } = polling({ readReferences: ["Patient", "Organization"] });
   ehr.put("Patient", "p1");
   ehr.put("Organization", "org");
   ehr.put("Encounter", "e0", { ...patient("p1"), serviceProvider: { reference: "Organization/org" } });
@@ -164,7 +185,7 @@ test("a type the server refuses for good is left out, and the page is stored wit
 
 test("a page whose reference cannot be read now is read again by the next poll, though the searches after it store theirs", async () => {
   const searches = ["Encounter?_count=3", "Observation"];
-  const { ehr, run, stored } = polling({ searches });
+  const { ehr, run, stored } = polling({ searches, readReferences: ["Patient"] });
   ehr.put("Patient", "p1");
   ehr.put("Encounter", "e0", patient("p1"));
   ehr.pass(3_600_000);
@@ -180,7 +201,7 @@ test("a page whose reference cannot be read now is read again by the next poll, 
 });
 
 test("only a reference the server can be asked for by id is read", async () => {
-  const { ehr, run } = polling();
+  const { ehr, run } = polling({ readReferences: ["Patient", "Organization", "Practitioner", "Location"] });
   ehr.put("Encounter", "e0", {
     subject: { reference: "#p" },
     serviceProvider: { reference: "https://other.example.com/fhir/Organization/o1" },
@@ -192,7 +213,7 @@ test("only a reference the server can be asked for by id is read", async () => {
 });
 
 test("references are read 50 ids a request, and a page the server cuts short is followed to its end", async () => {
-  const { ehr, run, stored } = polling({}, { maxCount: 30 });
+  const { ehr, run, stored } = polling({ readReferences: ["Practitioner"] }, { maxCount: 30 });
   const ids = range(60).map((i) => `pr${i}`);
   for (const id of ids) ehr.put("Practitioner", id);
   ehr.put("Encounter", "e0", { participant: ids.map((id) => ({ individual: { reference: `Practitioner/${id}` } })) });
@@ -206,7 +227,7 @@ test("references are read 50 ids a request, and a page the server cuts short is 
 });
 
 test("a server that ignores _id gives no more than the resources asked for", async () => {
-  const { ehr, run, stored } = polling({}, { ignoresId: true });
+  const { ehr, run, stored } = polling({ readReferences: ["Practitioner"] }, { ignoresId: true });
   ehr.put("Practitioner", "asked");
   for (const i of range(5)) ehr.put("Practitioner", `other${i}`);
   ehr.put("Encounter", "e0", { participant: [{ individual: { reference: "Practitioner/asked" } }] });
