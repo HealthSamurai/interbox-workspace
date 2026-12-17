@@ -2,72 +2,79 @@
 
 [![npm version](https://img.shields.io/npm/v/@health-samurai/interbox?logo=npm)](https://www.npmjs.com/package/@health-samurai/interbox)
 [![Docker version](https://img.shields.io/docker/v/healthsamurai/interbox?sort=semver&label=docker&logo=docker&logoColor=white)](https://hub.docker.com/r/healthsamurai/interbox)
-[![Helm chart](https://img.shields.io/badge/Helm-chart-0F1689?logo=helm&logoColor=white)](https://github.com/HealthSamurai/helm-charts/tree/main/interbox)
+[![Helm chart](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fhealthsamurai.github.io%2Fhelm-charts%2Findex.yaml&query=%24.entries.interbox%5B0%5D.version&label=helm&logo=helm&logoColor=white&color=0F1689)](https://github.com/HealthSamurai/helm-charts/tree/main/interbox)
 [![CI](https://img.shields.io/github/actions/workflow/status/HealthSamurai/interbox-workspace/ci.yml?branch=main&logo=github&logoColor=white&label=CI)](https://github.com/HealthSamurai/interbox-workspace/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-health--samurai.io-blue)](https://www.health-samurai.io/docs/interbox)
 
-Reference pipeline for [Interbox](https://www.health-samurai.io/interbox), an
-extensible integration engine. Fork this repo, adjust the pipeline for your
-own data, and deploy.
+A workspace for [Interbox](https://www.health-samurai.io/interbox), an extensible
+integration engine. A workspace holds the pipelines Interbox runs, written in
+TypeScript. Fork this repo, adjust the pipelines for your own data, and deploy.
+
+It comes with three pipelines:
+
+- `hl7-to-aidbox` takes HL7v2 over MLLP and writes it to Aidbox as FHIR.
+- `ccda-to-fhir` takes C-CDA documents on a webhook and writes them to Aidbox as FHIR.
+- `fhir-to-aidbox` polls a FHIR server and copies Encounters, with what they
+  reference, to Aidbox. It is an example and is off by default.
 
 ## Quick start
 
 ```bash
-cp .env.example .env   # fill in the license — see that file for options
+cp .env.example .env
 docker compose up
 ```
 
-Open http://localhost:3001 for the dashboard. The image is **licensed**: the
-pipeline stays paused until you set `INTERBOX_LICENSE` in `.env`, or activate
-through the dashboard itself (portal OAuth) — until then you'll see an
-activation screen there.
+Open <http://localhost:3001> for the dashboard. Interbox and Aidbox each need a
+license. Paste them into `INTERBOX_LICENSE` and `AIDBOX_LICENSE` in `.env`, or
+leave both blank and activate them from the dashboard with your Health Samurai
+account. Until Interbox has its license, the dashboard shows an activation screen
+and the pipelines stay paused.
 
-Send HL7v2 over MLLP to `localhost:2575` and watch messages flow through to
-the FHIR server.
+Then send HL7v2 over MLLP to `localhost:2575` and watch the messages flow through
+to Aidbox.
 
 ## Send test traffic
 
-If you don't have a real upstream to point at it yet, the bundled traffic generator
-generates synthetic traffic from several independent sources at once: HL7v2
-over MLLP (ADT / ORU / SIU / MDM / RDE / RAS), and C-CDA documents POSTed to the
-`ccda-to-fhir` webhook. Each source has its own pace, identity and MRN pool, so
-routing and per-source error handling get exercised rather than a single
-uniform stream. With the stack up:
+If you have no real upstream to point at it yet, the bundled traffic generator
+sends synthetic traffic from several independent sources at once: HL7v2 over
+MLLP (ADT, ORU, SIU, MDM, RDE and RAS), and C-CDA documents POSTed to the
+`ccda-to-fhir` webhook. Each source has its own pace, identity and MRN pool,
+which exercises routing and per-source error handling. With the stack up:
 
 ```bash
 bun run traffic-generator
 ```
 
-That installs the traffic generator and opens its UI on http://localhost:4003, already
-pointed at the MLLP and webhook ports compose publishes. Click **Start all** and
-watch messages land in the dashboard. The sources it starts with send HL7v2;
-add one of type **HIE** to send C-CDA.
+That installs the traffic generator and opens its UI on <http://localhost:4003>,
+already pointed at the MLLP and webhook ports compose publishes. Click
+**Start all** and watch messages land in the dashboard. The sources it starts with
+send HL7v2; add one of type **HIE** to send C-CDA.
 
-See [`utils/traffic-generator/`](utils/traffic-generator/) for targets, source types,
-fault injection, and the generator CLI. It's a self-contained package with its own
-dependencies — deliberately outside the root install, so it costs you nothing if
-you never use it.
+[`utils/traffic-generator/`](utils/traffic-generator/) covers targets, source
+types, fault injection and the generator CLI. It is a self-contained package with
+its own dependencies, kept out of the root install so it costs you nothing if you
+never use it.
 
 ## Convert C-CDA documents
 
 `src/pipelines/ccda-to-fhir/index.ts` takes a C-CDA document on a webhook and
 writes it to Aidbox as FHIR resources, with the content the Aidbox C-CDA module
-gave the same document. With the stack up:
+gives the same document. With the stack up:
 
 ```bash
 curl -X POST -H 'Content-Type: application/xml' -H 'x-interbox-secret: secret' --data-binary @document.xml http://localhost:3002/ccda-to-fhir
 ```
 
-`secret` is the dev stack's `CCDA_WEBHOOK_SECRET`. The webhook answers `401` to a
-request without it. Every deployment needs this variable: where it is unset, the
-`ccda-to-fhir` pipeline does not run.
+`secret` is the dev stack's `CCDA_WEBHOOK_SECRET`, and the webhook answers `401`
+to a request without it. Every deployment needs this variable. Where it is unset,
+the `ccda-to-fhir` pipeline does not run.
 
-The mappings are TypeScript, in `src/mappers/ccda-to-fhir/`:
-`rules/rules.ts` says which element of a document goes to which field of which
-resource, one line a field, and `rules/engine.ts` applies them. `VALID_FHIR` in
-the pipeline repairs what would not be valid FHIR R4, and each unit counts the
-repairs made to it by kind. A resource is stored under `<document hash>-<id>`, so the
-same document sent twice updates the same resources.
+The mappings are TypeScript, in `src/mappers/ccda-to-fhir/`. `rules/rules.ts` says
+which element of a document goes to which field of which resource, one line a
+field, and `rules/engine.ts` applies them. `VALID_FHIR` in the pipeline repairs
+what would not be valid FHIR R4, and each unit counts the repairs made to it by
+kind. A resource is stored under `<document hash>-<id>`, so the same document sent
+twice updates the same resources.
 
 ## Poll a FHIR server
 
@@ -118,7 +125,7 @@ own way:
 | `_include`, `_include:iterate` | name the references to bring in the same request; what no `_include` names is read by id |
 | `_lastUpdated=ge…` | where to start; without it the first poll reads everything |
 | `_count` | resources per request, 100 when left out |
-| `_sort` | leave it out: the source sorts by `_lastUpdated` to know where to go on from |
+| `_sort` | leave it out; the source sorts by `_lastUpdated` to know where to go on from |
 
 `pollIntervalMs` says how often it asks (30 s when left out), and `overlapMs` how
 far behind the newest resource each poll starts (2 min).
@@ -153,8 +160,8 @@ What to expect from it:
   name of what is missing. Once Aidbox has it, retry the unit in the dashboard.
   Other failed tries count toward the same limit.
 - A search that fails does not stop the ones after it, but it is an error of the
-  whole poll: the log names the search, and while it keeps failing the pause between
-  polls can be up to a minute. A page whose references the server cannot give for
+  whole poll. The log names the search, and while it keeps failing the pause
+  between polls can be up to a minute. A page whose references the server cannot give for
   now fails its search the same way, and the next poll reads it again.
 - A server that ignores `_sort` leaves it out of its `self` link, as FHIR asks. The
   source then reads such a search to its end before it saves the place, and the
@@ -192,87 +199,91 @@ pollSource<Result, string>({
 
 ## Edit pipelines from the dashboard
 
-The dashboard's **Repository** tab browses this checkout. It can also edit it —
-saving straight into the directory compose mounts, which the workspace service
-publishes and the engine runs within a few seconds, so the loop is edit → save →
-running.
+The dashboard's **Repository** screen browses this checkout, and it can edit it
+too. A save goes straight into the directory compose mounts, which the workspace
+service publishes and the engine runs within a few seconds.
 
-`INTERBOX_WORKSPACE_ACCESS=apply` in `.env` is what turns that on, and
-`.env.example` already sets it — so the Quick start above is all it takes. Skip
-the `.env` and the engine falls back to `read` (browse only) and the editor does
-not appear. Worth knowing what `apply` grants before you run this
-somewhere shared: the dashboard has had a login of its own since 1.20, but
-compose turns it off and publishes 3001 on every interface, so anyone who can
-open it can change the code this engine runs. To turn the login on, set
-`INTERBOX_AUTH_ENABLED=true` and an `INTERBOX_AUTH_ADMIN_PASSWORD` in `.env`;
-`.env.example` shows how.
+`INTERBOX_WORKSPACE_ACCESS=apply` in `.env` turns editing on, and `.env.example`
+already sets it, so the quick start is all it takes. Without the `.env` the
+access falls back to `read`, which only browses, and the editor does not appear.
+
+Know what `apply` grants before you run this stack somewhere shared. The
+dashboard has a login of its own, but compose turns it off and publishes port
+3001 on every interface, so anyone who can open the dashboard can change the code
+the engine runs. To turn the login on, set `INTERBOX_AUTH_ENABLED=true` and an
+`INTERBOX_AUTH_ADMIN_PASSWORD` in `.env`, as `.env.example` shows.
 
 Edits live in your browser until you press **Save**, and committing what you
-saved stays yours to do, in your own git. A deployment works the other way round:
-the engine owns a clone, so the dashboard commits and pushes a branch instead —
-see **The Workspace** in the
-[docs](https://www.health-samurai.io/docs/interbox) for both, and for what each
-access level allows.
+saved stays yours to do, in your own git. A deployment works the other way round.
+Its workspace service owns a clone, so the dashboard commits and pushes a branch
+instead. **The workspace** in the [docs](https://www.health-samurai.io/docs/interbox)
+covers both, and what each access level allows.
 
 ## Deploy on Kubernetes
 
-The dashboard has had a login of its own since 1.20; **Securing Dashboard
-Access** in the [docs](https://www.health-samurai.io/docs/interbox) covers it.
-For a cluster deployment with the dashboard properly secured — internal ingress,
-TLS, and an SSO login gate in front of it — see [`k8s/`](k8s/):
+The Interbox Helm chart lives in
+[HealthSamurai/helm-charts](https://github.com/HealthSamurai/helm-charts/tree/main/interbox)
+and is published as the `healthsamurai` chart repository:
 
-- [`k8s/k3d/`](k8s/k3d/) — a **runnable, one-command** reference on
-  [k3d](https://k3d.io) (local). Stands up the full secure stack (ingress-nginx +
-  cert-manager + oauth2-proxy + Dex) so you can see it work before a real cluster.
-- [`k8s/aks/`](k8s/aks/) — **production templates** for AKS (internal LB,
-  cert-manager DNS-01 / internal CA, Entra ID SSO, managed Postgres).
+```bash
+helm repo add healthsamurai https://healthsamurai.github.io/helm-charts
+```
 
-The Interbox Helm chart itself lives in
-[HealthSamurai/helm-charts](https://github.com/HealthSamurai/helm-charts/tree/main/interbox).
+[`k8s/`](k8s/) has two deployments built on it, with the dashboard behind an
+internal ingress, TLS and a single sign-on gate:
+
+- [`k8s/k3d/`](k8s/k3d/) runs on [k3d](https://k3d.io) on your own machine with one
+  command. It stands up the whole stack, with ingress-nginx, cert-manager,
+  oauth2-proxy and Dex, so you can see it work before you move to a real cluster.
+- [`k8s/aks/`](k8s/aks/) holds production templates for AKS: an internal load
+  balancer, cert-manager with DNS-01 or an internal CA, Entra ID sign-in and
+  managed Postgres.
+
+**Securing dashboard access** in the
+[docs](https://www.health-samurai.io/docs/interbox) covers the dashboard's own
+login and single sign-on.
 
 ## Configure the dashboard assistant
 
-The dashboard's assistant is a Claude Code agent running **inside the container**,
-which has no `~/.claude` of its own — so you hand it credentials through `.env`.
-It's optional: clear all three and the dashboard still works, the assistant just
-shows a "no credentials" banner instead of answering.
+The dashboard's assistant is a Claude Code agent that the workspace service runs
+in its container. That container has no `~/.claude` of its own, so you hand it
+credentials through `.env`. The assistant is optional. With all three settings
+below cleared, the dashboard still works, and the assistant shows a "no
+credentials" banner instead of answering.
 
 | Path | Set in `.env` | Billing |
 | --- | --- | --- |
-| **Reuse host login** (default; Linux/Windows dev) | `CLAUDE_CONFIG_DIR=${HOME}/.claude` — bind-mounts your existing login into the container | Your existing session |
-| **Subscription token** (any OS) | `CLAUDE_CODE_OAUTH_TOKEN` — run `claude setup-token` on the host (macOS: `./scripts/setup-claude-mac.sh` does it for you) | Claude Pro/Max subscription |
-| **API key** | `ANTHROPIC_API_KEY=sk-ant-…` | Pay-per-token |
+| **Reuse host login** (default, Linux and Windows) | `CLAUDE_CONFIG_DIR=${HOME}/.claude`, which bind-mounts your existing login into the container | Your existing session |
+| **Subscription token** (any OS) | `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token` on the host; on macOS, `./scripts/setup-claude-mac.sh` runs it for you | Claude Pro or Max subscription |
+| **API key** | `ANTHROPIC_API_KEY=sk-ant-…` | Pay per token |
 
-Notes:
-
-- `.env.example` ships the **reuse host login** path enabled, so a fresh copy
-  works on a host that already has Claude Code. It is `.env`-driven — no
-  `docker-compose.yaml` edit.
-- That mount hands the container the **whole** config dir: your Claude settings,
-  your session transcripts under `projects/`, and any MCP OAuth tokens the login
-  file carries. Comment `CLAUDE_CONFIG_DIR` out to expose nothing — it then falls
-  back to an empty managed volume — and use a token or API key instead.
-- A token or API key **outranks** the mounted login, so a leftover
+- `.env.example` ships with the host login path on, so a fresh copy works on a
+  host that already has Claude Code, with no edit to `docker-compose.yaml`.
+- That mount hands the container the whole config directory: your Claude
+  settings, your session transcripts under `projects/`, and any MCP OAuth tokens
+  the login file carries. Comment `CLAUDE_CONFIG_DIR` out to expose nothing. The
+  mount then falls back to an empty managed volume, and you use a token or an API
+  key instead.
+- A token or an API key outranks the mounted login, so a leftover
   `CLAUDE_CODE_OAUTH_TOKEN` silently wins over your host session.
-- **macOS** keeps Claude Code creds in the **Keychain**, not in a file, so the
-  reuse-host-login path can't work there — use the subscription token instead
-  (`./scripts/setup-claude-mac.sh` mints one; needs the Claude Code CLI + a
-  Pro/Max plan).
+- macOS keeps Claude Code credentials in the Keychain, not in a file, so the host
+  login path can't work there. Use the subscription token instead:
+  `./scripts/setup-claude-mac.sh` mints one, and needs the Claude Code CLI and a
+  Pro or Max plan.
 
 ## Author pipelines
 
-Pipeline definitions for the Interbox engine. The engine has no built-in
-topology — it loads the pipelines declared here into its own runtime, and
-loads them again when they change, without a restart.
+The engine has no built-in topology. It loads the pipelines declared here into
+its own runtime, and loads them again when they change, without a restart.
 
-Pipelines are authored against [`@health-samurai/interbox`](https://www.npmjs.com/package/@health-samurai/interbox).
+Pipelines are written against [`@health-samurai/interbox`](https://www.npmjs.com/package/@health-samurai/interbox).
 A pipeline is a chain: one source, any number of steps, one store, any number
 of steps, one sender. Every part is referenced by value, so each step's input
 is type-checked against the previous step's output. Secrets and deployment
 values are referenced with `env()` and resolved from the engine's environment,
-so definitions stay portable and secret-free.
+so definitions stay portable and hold no secrets.
 
-The template's pipeline, in `src/pipelines/hl7-to-aidbox/index.ts`:
+The `hl7-to-aidbox` pipeline, in `src/pipelines/hl7-to-aidbox/index.ts`:
 
 ```ts
 pipeline("hl7-to-aidbox")
@@ -299,13 +310,14 @@ answer `AA`, so a Retry after a parser fix parses the original again. After
 the store, `hl7v2Parser()` parses the message, `v2ToFhir` maps it to FHIR
 resources, `fhirItems()` keys each one for Aidbox, and `skipUnchanged()` drops a
 resource identical to the version already queued or delivered. `v2ToFhir` is
-the mapping step in `src/mappers/v2-to-fhir/`: it routes each message to its
+the mapping step in `src/mappers/v2-to-fhir/`. It routes each message to its
 converter and adds one `Provenance` per message, targeting everything the
 message produced.
 
-`src/index.ts` imports every pipeline module (for its registration side effect)
-and re-exports the registries the engine reads back, the second for the external
-APIs declared with `defineSystem`:
+`src/index.ts` imports every pipeline module for its registration side effect,
+and re-exports the two registries the engine reads back. `SystemRegistry` holds
+the external APIs declared with `defineSystem`, and `ChainRegistry` the
+pipelines:
 
 ```ts
 import "./pipelines";
@@ -319,28 +331,36 @@ use and what each part of the chain does.
 
 ## How the engine loads it
 
-The engine takes a single `INTERBOX_WORKSPACE_GIT_URL`, builds `src/index.ts` into
-one self-contained bundle, and imports that:
+The engine does not build this repository itself. The workspace service, the
+same image started with the `workspace` command, holds the workspace, bundles
+`src/index.ts` into one self-contained build, checks it and publishes it to
+PostgreSQL. Every engine replica runs the current build and switches to each new
+one without a restart. In `docker-compose.yaml` that is the `workspace` service,
+with this checkout mounted at `/workspace`.
 
-- **remote** (`git@…`, `https://…`, `ssh://…`) — deploy. Clones the repo and
-  `bun install`s it. `INTERBOX_WORKSPACE_GIT_KEY` supplies a token for private
-  https; `INTERBOX_WORKSPACE_GIT_REF` picks the branch.
-- **local** — a `file://` URL (or bare path) to a checkout. Bundles the **live
-  working tree** in place (uncommitted edits included), with no clone or install,
-  for a fast edit → hot-reload loop. The checkout must already have its deps
-  installed.
+`INTERBOX_WORKSPACE_GIT_URL` says where the workspace is, and
+`INTERBOX_WORKSPACE_MODE` how the workspace service holds it. The URL scheme
+only picks the default mode:
 
-The URL scheme only picks a default. `INTERBOX_WORKSPACE_MODE` sets the
-lifecycle: `clone` means the engine owns a copy it may fetch, check out and
-reset, while `worktree`, which `docker-compose.yaml` sets, means it bundles the
-directory as it stands and never checks anything out or resets anything.
+- `clone` is the default for a `git@`, `https://` or `ssh://` URL, and what a
+  deployment runs. The workspace service clones `INTERBOX_WORKSPACE_GIT_REF`
+  (`main` by default), installs its dependencies and owns that copy, so it may
+  fetch, check out and reset it. For a private repository,
+  `INTERBOX_WORKSPACE_GIT_KEY` holds a token for `https://` or an SSH private key
+  for `git@` and `ssh://`.
+- `worktree` is the default for a `file://` URL or a plain path, and what
+  `docker-compose.yaml` sets. The workspace service builds the directory as it
+  stands, uncommitted edits included, and never checks anything out or resets
+  anything.
 
-A change reloads into the engine's own runtime; the engine is not restarted. It
-looks for changes every `INTERBOX_WORKSPACE_POLL_MS` (2 seconds in
-`docker-compose.yaml`), and **Sync now** in the dashboard's Repository tab
-reloads at once instead of waiting for the poll. The new workspace is built
-before the running pipelines are swapped for it, so a change that fails to load
-leaves the old pipelines running, and the dashboard shows why.
+It looks for changes every `INTERBOX_WORKSPACE_POLL_MS` (30 seconds by default,
+2 seconds in `docker-compose.yaml`). In `clone` mode, **Sync now** on the
+dashboard's Repository screen checks at once. A build that fails a check of the
+whole workspace is never published, so the replicas keep the build they run and
+the Repository screen shows the error. A pipeline that fails only its own checks
+is parked, and the rest of the build is published. **The workspace** in the
+[docs](https://www.health-samurai.io/docs/interbox) covers the rest, such as
+pinning a commit and what holds an update back.
 
 ## Develop
 
@@ -355,8 +375,8 @@ bun run typecheck
 bun test
 ```
 
-Tests live in `test/` — `bun test` is scoped to that directory (see
-`bunfig.toml`), so a test file placed next to the code it covers will not run.
+Tests live in `test/`. `bunfig.toml` scopes `bun test` to that directory, so a
+test file placed next to the code it covers will not run.
 The bundled traffic generator under `utils/` is a separate package with its own
 dependencies and its own suite; see its README.
 
