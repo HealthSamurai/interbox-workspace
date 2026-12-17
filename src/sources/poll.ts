@@ -11,12 +11,15 @@ export interface PollOptions<Item, Cursor> {
   /** The source's name in the dashboard. */
   readonly type: string;
   /** Reads what is new since `cursor`, page by page. `cursor` is undefined until a page with one is stored. */
-  readonly read: (cursor: Cursor | undefined, signal: AbortSignal) => AsyncIterable<Page<Item, Cursor>>;
+  readonly read: (cursor: Cursor | undefined, signal: AbortSignal, stored: Stored) => AsyncIterable<Page<Item, Cursor>>;
   /** With it, a version of an item that is already stored is not stored again. */
   readonly identity?: (item: Item) => { readonly key: string; readonly version: string };
   /** 30 seconds when unset. */
   readonly pollIntervalMs?: number;
 }
+
+/** The keys, of those given, that a stored item has: `identity` gives an item its key. */
+export type Stored = (keys: readonly string[]) => Promise<ReadonlySet<string>>;
 
 const CURSOR = "cursor";
 const cursors = defineState<unknown>("poll.cursor");
@@ -37,10 +40,11 @@ export function pollSource<Item, Cursor>({ type, read, identity, pollIntervalMs 
         const stored = await state(versions).get([...byKey.keys()]);
         return [...byKey].filter(([key, item]) => stored.get(key) !== identity(item).version).map(([, item]) => item);
       };
+      const stored: Stored = async (keys) => new Set((await state(versions).get(keys)).keys());
 
       return async () => {
         let saved = ((await state(cursors).get(CURSOR)) ?? undefined) as Cursor | undefined;
-        for await (const { items, cursor = saved } of read(saved, signal)) {
+        for await (const { items, cursor = saved } of read(saved, signal, stored)) {
           const fresh = await unseen(items);
           if (fresh.length > 0 || !Bun.deepEquals(cursor, saved)) {
             if (identity !== undefined) state(versions).set(fresh.map((item) => [identity(item).key, identity(item).version]));

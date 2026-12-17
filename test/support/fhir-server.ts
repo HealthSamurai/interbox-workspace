@@ -73,6 +73,7 @@ export class FhirServer {
     const found = [...this.#resources.values()]
       .filter(({ resourceType }) => resourceType === type)
       .filter((resource) => !params.has("status") || (resource as { status?: string }).status === params.get("status"))
+      .filter(({ id }) => !params.has("_id") || params.get("_id")!.split(",").includes(id!))
       .filter(({ meta }) => bounds.every((bound) => {
         const behind = Date.parse(meta!.lastUpdated!) - Date.parse(bound.slice(2));
         return bound.startsWith("ge") ? behind >= 0 : behind < 0;

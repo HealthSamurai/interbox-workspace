@@ -1,7 +1,7 @@
 import type { FhirSystem } from "@health-samurai/interbox/builtins";
 import type { ChainSource } from "@health-samurai/interbox/chain";
 import type { Bundle, Resource } from "@health-samurai/interbox/fhir";
-import { pollSource } from "./poll.ts";
+import { pollSource, type Stored } from "./poll.ts";
 
 export interface FhirSourceOptions {
   /** The server to read: a handle `defineSystem` returned. */
@@ -34,20 +34,22 @@ interface SearchPage {
   readonly next: string | undefined;
 }
 
-/** Polls a FHIR server for what its searches find new or changed. It only reads. A search that fails does not stop the ones after it. */
+/** Polls a FHIR server for what its searches find new or changed, with the resources those reference. It only reads. A search that fails does not stop the ones after it. */
 export function fhirSource({ system, searches, pollIntervalMs, overlapMs = 120_000 }: FhirSourceOptions): ChainSource<readonly Resource[]> {
   return pollSource<Resource, Cursor>({
     type: "fhir",
     identity: (resource) => ({ key: keyOf(resource), version: versionOf(resource) }),
     ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
 
-    async *read(cursor = {}) {
+    async *read(cursor = {}, _signal, stored) {
       const failed = new Map<string, Error>();
       for (const search of searches) {
         try {
-          for await (const { items, newest } of pagesOf(system, parseSearch(search), { newest: cursor[search], overlapMs })) {
+          for await (const { items, newest } of pagesOf(system, parseSearch(search), cursor[search], overlapMs)) {
+            // Before the cursor moves: the pages of the searches after this one store it too.
+            const referenced = await referencedBy(system, items, stored);
             if (newest !== undefined) cursor = { ...cursor, [search]: newest };
-            yield { items, cursor };
+            yield { items: [...items, ...referenced], cursor };
           }
         } catch (error) {
           failed.set(search, error as Error);
@@ -61,15 +63,11 @@ export function fhirSource({ system, searches, pollIntervalMs, overlapMs = 120_0
   });
 }
 
-interface Place {
-  readonly newest: string | undefined;
-  readonly overlapMs: number;
-}
-
 /** `newest` is undefined while what is behind it has not been read to the end. */
-async function* pagesOf(system: FhirSystem, { type, since, pathFrom }: Search, place: Place): AsyncGenerator<{ readonly items: readonly Resource[]; readonly newest: string | undefined }> {
-  let { newest } = place;
-  let from = later(since, newest && new Date(timeOf(newest) - place.overlapMs).toISOString());
+async function* pagesOf(system: FhirSystem, { type, since, pathFrom }: Search, newest: string | undefined, overlapMs: number): AsyncGenerator<{ readonly items: readonly Resource[]; readonly newest: string | undefined }> {
+  // A server that ignores `_sort` can show a resource updated during the pass on a page already read, so the next pass starts from when this one did.
+  const started = new Date().toISOString();
+  let from = later(since, newest && new Date(timeOf(newest) - overlapMs).toISOString());
   let page = await getPage(system, type, pathFrom(from));
   // A server may ignore `_sort`. The `self` link of a search lists the parameters it used; the link of a page after it may not.
   let sorted = page.self?.includes("_sort=_lastUpdated") ?? false;
@@ -77,7 +75,7 @@ async function* pagesOf(system: FhirSystem, { type, since, pathFrom }: Search, p
   for (;;) {
     sorted &&= isInOrder(page.matches);
     newest = page.matches.reduce((max, { meta }) => later(max, meta?.lastUpdated), newest);
-    yield { items: [...page.included, ...page.matches], newest: sorted || page.next === undefined ? newest && notAfterNow(newest) : undefined };
+    yield { items: [...page.included, ...page.matches], newest: sorted ? newest && notAfterNow(newest) : page.next === undefined ? started : undefined };
 
     if (page.next === undefined) return;
     // Servers page by offset, so a resource updated between two pages shifts an unread one onto the page already read.
@@ -107,6 +105,64 @@ function parseSearch(written: string): Search {
 async function getPage(system: FhirSystem, type: string, path: string): Promise<SearchPage> {
   const bundle = await system.get<Bundle<Resource>>(path);
   if (bundle === undefined) throw new Error(`fhirSource: the server answered 404 to ${path}. Aidbox does so for a parameter or an _include it does not know`);
+  return pageOf(bundle, type);
+}
+
+/** What `resources` reference and neither hold nor had stored before, read from the server, and what that references in turn. */
+async function referencedBy(system: FhirSystem, resources: readonly Resource[], stored: Stored): Promise<Resource[]> {
+  const seen = new Set(resources.map(keyOf));
+  const found: Resource[] = [];
+  for (let from = resources; ; ) {
+    const wanted = [...new Set(from.flatMap(referencesOf))].filter((key) => !seen.has(key));
+    if (wanted.length === 0) return found;
+    for (const key of wanted) seen.add(key);
+    const known = await stored(wanted);
+    from = await readAll(system, wanted.filter((key) => !known.has(key)));
+    found.push(...from);
+  }
+}
+
+/** `Type/id` of each reference the server can be asked for by id: not `#contained`, an absolute URL, a conditional search or an identifier. */
+function referencesOf(value: unknown): string[] {
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([field, inner]) => {
+    if (field !== "reference" || typeof inner !== "string") return referencesOf(inner);
+    const [, key] = /^([A-Z][A-Za-z]+\/[A-Za-z0-9\-.]{1,64})(?:\/_history\/[^/]+)?$/.exec(inner) ?? [];
+    return key === undefined ? [] : [key];
+  });
+}
+
+const IDS_PER_SEARCH = 50;
+
+/** Reads `keys` with `_id` searches. What the server does not have, or refuses for good, is left out: the sender then names it. */
+async function readAll(system: FhirSystem, keys: readonly string[]): Promise<Resource[]> {
+  const found: Resource[] = [];
+  for (const [type, ofType] of Map.groupBy(keys, (key) => key.slice(0, key.indexOf("/")))) {
+    for (let at = 0; at < ofType.length; at += IDS_PER_SEARCH) {
+      const ids = ofType.slice(at, at + IDS_PER_SEARCH).map((key) => key.slice(type.length + 1));
+      try {
+        for (let path: string | undefined = `${type}?_id=${ids.join(",")}&_count=${ids.length}`; path !== undefined; ) {
+          const bundle = await system.get<Bundle<Resource>>(path);
+          if (bundle === undefined) break;
+          const page = pageOf(bundle, type);
+          found.push(...page.matches);
+          path = page.next && pathOf(page.next, type);
+        }
+      } catch (error) {
+        if (!isRefusal(error)) throw error;
+      }
+    }
+  }
+  return found;
+}
+
+/** A call the server answered with a status that will not change on its own, such as a `403` for a type a token's scopes leave out. */
+function isRefusal(error: unknown): boolean {
+  const { kind } = error as { kind?: unknown };
+  return typeof kind === "string" && kind.startsWith("system/") && !kind.endsWith("_unreachable");
+}
+
+function pageOf(bundle: Bundle<Resource>, type: string): SearchPage {
   const entries = (bundle.entry ?? []).filter(({ resource }) => resource !== undefined && resource.resourceType !== "OperationOutcome");
   const isMatch = ({ resource, search }: (typeof entries)[number]): boolean => (search?.mode === undefined ? resource?.resourceType === type : search.mode === "match");
   const linkOf = (relation: string): string | undefined => bundle.link?.find((link) => link.relation === relation)?.url;

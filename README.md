@@ -115,7 +115,7 @@ own way:
 
 | Parameter | What to do with it |
 | --- | --- |
-| `_include`, `_include:iterate` | name the references to bring along; the resources they add are delivered too |
+| `_include`, `_include:iterate` | name the references to bring in the same request; what no `_include` names is read by id |
 | `_lastUpdated=ge…` | where to start; without it the first poll reads everything |
 | `_count` | resources per request, 100 when left out |
 | `_sort` | leave it out: the source sorts by `_lastUpdated` to know where to go on from |
@@ -135,17 +135,26 @@ What to expect from it:
 - A change to a resource that only an `_include` brings arrives with the next new
   or changed resource that references it. To get it sooner, give its type a
   search too. A resource that `_revinclude` brings is missed in the same way.
-- Aidbox refuses a resource while it does not have what the resource references,
-  for example when no `_include` names that reference. `limitMissingReferences` in
+- A resource that a page references and does not hold is read from the server by
+  id, with what that resource references in turn, and stored with the page. A
+  resource stored before is not read again, and an `_include` saves the request.
+  Only a reference written as `Type/id` is followed, not a `#contained` one, an
+  absolute URL, a conditional reference or an identifier.
+- Aidbox refuses a resource while it does not have what the resource references:
+  a resource the server does not have, or refuses for good, as it does a type the
+  token's scopes leave out. `limitMissingReferences` in
   `src/senders/limit-missing-references.ts` lets the sender try `maxRetries` times,
   30 seconds apart: about 5 minutes for 10. Then the unit ends at `error` with the
   name of what is missing. Once Aidbox has it, retry the unit in the dashboard.
-  Raise `maxRetries` if a reference can come much later than the resource that
-  needs it, as when two searches bring them. Other failed tries count toward the
-  same limit.
+  Other failed tries count toward the same limit.
 - A search that fails does not stop the ones after it, but it is an error of the
   whole poll: the log names the search, and while it keeps failing the pause between
-  polls can be up to a minute.
+  polls can be up to a minute. A page whose references the server cannot give for
+  now fails its search the same way, and the next poll reads it again.
+- A server that ignores `_sort` leaves it out of its `self` link, as FHIR asks. The
+  source then reads such a search to its end before it saves the place, and the
+  next poll starts from when this one did. A server whose `self` link lists a
+  `_sort` it ignored can make the source miss resources.
 - A resource keeps the id it has on the source server. Two servers that both have
   a `Patient/1` overwrite each other's in one Aidbox, so give each its own.
 - It does not see deletions.
@@ -154,7 +163,11 @@ What to expect from it:
 
 For an API that is not FHIR, or an EHR like that, write the source on `pollSource`
 in `src/sources/poll.ts`. You give it a `read` that yields pages, and it stores
-each page with its cursor:
+each page with its cursor. Compared with a source written with `defineSource`
+alone, as **Writing your own source** in the
+[docs](https://www.health-samurai.io/docs/interbox) shows, it stores a whole page
+and its cursor in one transaction, and with `identity` it does not store a version
+of an item again:
 
 ```ts
 pollSource<Result, string>({

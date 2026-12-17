@@ -1,4 +1,5 @@
 import { expect, setSystemTime, test } from "bun:test";
+import type { FhirSystem } from "@health-samurai/interbox/builtins";
 import type { Resource } from "@health-samurai/interbox/fhir";
 import { fhirSource, type FhirSourceOptions } from "../src/sources/fhir.ts";
 import { FhirServer, SERVER_START, type FhirServerOptions } from "./support/fhir-server.ts";
@@ -13,6 +14,16 @@ function polling(options: Partial<FhirSourceOptions> = {}, server: FhirServerOpt
 const encounters = (ids: readonly (string | number)[]): string[] => ids.map((id) => `Encounter/e${id} v1`);
 const range = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
 const patient = (id: string): object => ({ subject: { reference: `Patient/${id}` } });
+
+/** The server, except that reading `type` by id fails with an error of `kind`, as a system's error carries it. */
+function failing(ehr: FhirServer, type: string, kind: string): FhirSystem {
+  return {
+    get: async (path: string) => {
+      if (path.startsWith(`${type}?_id=`)) throw Object.assign(new Error(`${type} is down`), { kind });
+      return ehr.system.get(path);
+    },
+  } as unknown as FhirSystem;
+}
 
 test("the first poll stores every resource page by page, the next ones only what is new or changed", async () => {
   const { ehr, run, stored } = polling();
@@ -108,6 +119,74 @@ test.each([true, false])("the resources an _include adds are stored with the one
   expect(stored().toSorted()).toEqual(["Encounter/e0 v1", "Organization/org v1", "Patient/p1 v1"]);
   await run.poll();
   expect(ehr.requests.at(-1)).toEndWith("&_lastUpdated=ge2026-12-01T09:58:04.000Z");
+});
+
+test("a resource a page references but does not hold is fetched with what it references in turn, and stored with that page", async () => {
+  const { ehr, run } = polling();
+  ehr.put("Organization", "org");
+  ehr.put("Patient", "p1", { managingOrganization: { reference: "Organization/org" } });
+  ehr.put("Encounter", "e0", patient("p1"));
+  await run.poll();
+  expect(run.received.map((page) => page.map(({ resourceType, id }) => `${resourceType}/${id}`))).toEqual([["Encounter/e0", "Patient/p1", "Organization/org"]]);
+});
+
+test("a reference stored before is not read again", async () => {
+  const { ehr, run, stored } = polling();
+  ehr.put("Patient", "p1");
+  ehr.put("Encounter", "e0", patient("p1"));
+  await run.poll();
+  ehr.put("Encounter", "e1", patient("p1"));
+  ehr.requests.length = 0;
+  await run.poll();
+  expect(ehr.requests.filter((request) => request.includes("_id="))).toEqual([]);
+  expect(stored()).toEqual(["Encounter/e0 v1", "Patient/p1 v1", "Encounter/e1 v1"]);
+});
+
+test("a reference the server does not have is left out, and the page is stored without it", async () => {
+  const { ehr, run, stored } = polling();
+  ehr.put("Organization", "org");
+  ehr.put("Encounter", "e0", { ...patient("p1"), serviceProvider: { reference: "Organization/org" } });
+  await run.poll();
+  expect(stored()).toEqual(["Encounter/e0 v1", "Organization/org v1"]);
+});
+
+test("a type the server refuses for good is left out, and the page is stored without it", async () => {
+  const { ehr, run, stored } = polling();
+  ehr.put("Patient", "p1");
+  ehr.put("Organization", "org");
+  ehr.put("Encounter", "e0", { ...patient("p1"), serviceProvider: { reference: "Organization/org" } });
+  run.source = fhirSource({ system: failing(ehr, "Patient", "system/fhir_rejected"), searches: ["Encounter?_count=3"] });
+  await run.poll();
+  expect(stored()).toEqual(["Encounter/e0 v1", "Organization/org v1"]);
+});
+
+test("a reference that cannot be read now leaves its page, and the pages of the searches after it, to the next poll", async () => {
+  const searches = ["Encounter?_count=3", "Observation"];
+  const { ehr, run, stored } = polling({ searches });
+  ehr.put("Patient", "p1");
+  ehr.put("Encounter", "e0", patient("p1"));
+  ehr.pass(3_600_000);
+  ehr.put("Encounter", "e1");
+  ehr.put("Observation", "o0");
+  run.source = fhirSource({ system: failing(ehr, "Patient", "system/fhir_unreachable"), searches });
+  await expect(run.poll()).rejects.toThrow("Patient is down");
+  expect(stored()).toEqual(["Observation/o0 v1"]);
+
+  run.source = fhirSource({ system: ehr.system, searches });
+  await run.poll();
+  expect(stored()).toEqual(["Observation/o0 v1", "Encounter/e0 v1", "Encounter/e1 v1", "Patient/p1 v1"]);
+});
+
+test("only a reference the server can be asked for by id is read", async () => {
+  const { ehr, run } = polling();
+  ehr.put("Encounter", "e0", {
+    subject: { reference: "#p" },
+    serviceProvider: { reference: "https://other.example.com/fhir/Organization/o1" },
+    participant: [{ individual: { identifier: { value: "x" } } }, { individual: { reference: "Practitioner?identifier=x" } }],
+    location: [{ location: { reference: "Location/l1/_history/2" } }],
+  });
+  await run.poll();
+  expect(ehr.requests.filter((request) => request.includes("_id="))).toEqual(["Location?_id=l1&_count=1"]);
 });
 
 test("an included resource is stored again only once it has changed", async () => {
@@ -230,18 +309,42 @@ test.each([true, false])("a server that ignores _sort is read to the end before 
 });
 
 test("a poll of a server that ignores _sort keeps the place of the one before it until it is done", async () => {
-  const { ehr, run } = polling({}, { ignoresSort: true });
-  for (const i of range(4)) ehr.put("Encounter", `e${i}`);
-  await run.poll();
-  for (const i of range(7)) ehr.put("Encounter", `e${i}`, { status: "finished" });
-  let pages = 0;
-  run.onReceive = () => {
-    if (++pages === 2) throw new Error("the database went away");
-  };
-  await expect(run.poll()).rejects.toThrow("the database went away");
-  ehr.requests.length = 0;
-  await run.poll();
-  expect(ehr.requests[0]).toContain("_lastUpdated=ge2026-12-01T09:58:04.000Z");
+  try {
+    const { ehr, run } = polling({}, { ignoresSort: true });
+    for (const i of range(4)) setSystemTime(Date.parse(ehr.put("Encounter", `e${i}`)));
+    await run.poll();
+    for (const i of range(7)) ehr.put("Encounter", `e${i}`, { status: "finished" });
+    let pages = 0;
+    run.onReceive = () => {
+      if (++pages === 2) throw new Error("the database went away");
+    };
+    await expect(run.poll()).rejects.toThrow("the database went away");
+    ehr.requests.length = 0;
+    await run.poll();
+    expect(ehr.requests[0]).toContain("_lastUpdated=ge2026-12-01T09:58:04.000Z");
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a resource a server that ignores _sort updates on a page already read is read by the next poll", async () => {
+  try {
+    const { ehr, run, stored } = polling({}, { ignoresSort: true });
+    for (const i of range(7)) ehr.put("Encounter", `e${i}`);
+    setSystemTime(SERVER_START + 7_000);
+    let pages = 0;
+    run.onReceive = () => {
+      if (++pages > 2) return;
+      ehr.pass(600_000);
+      setSystemTime(Date.parse(ehr.put("Encounter", pages === 1 ? "e0" : "e6", { status: "finished" })));
+    };
+    await run.poll();
+    run.onReceive = () => undefined;
+    await run.poll();
+    expect(stored()).toEqual([...encounters(range(6)), "Encounter/e6 v2", "Encounter/e0 v2"]);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("without meta.versionId a resource is stored again when its content changes", async () => {

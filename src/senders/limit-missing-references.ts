@@ -9,11 +9,11 @@ export function limitMissingReferences<Item>(sender: Sender<Item>): Sender<Item>
     ...sender,
     run: async (ctx, seeds) => {
       const { items } = await sender.run(ctx, seeds);
-      return { items: items.map(({ id, outcome }) => ({ id, outcome: counted(outcome) })) };
+      return { items: items.map(({ id, outcome }) => ({ id, outcome: retryMissingReference(outcome) })) };
     },
   };
 }
 
-function counted(outcome: ItemOutcome): ItemOutcome {
+function retryMissingReference(outcome: ItemOutcome): ItemOutcome {
   return typeof outcome === "object" && "wait" in outcome && outcome.wait.kind === "sender/reference_missing" ? retry(outcome.wait) : outcome;
 }
