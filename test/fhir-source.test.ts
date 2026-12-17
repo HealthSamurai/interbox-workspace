@@ -56,6 +56,19 @@ test.each([true, false])("more resources than a page in one instant are all read
   expect(stored()).toEqual([...encounters(range(8)), "Encounter/later v1"]);
 });
 
+test.each([["Aidbox", { nextKeepsSearch: true }], ["HAPI", { snapshotPaging: true }]] as const)("a resource updated between two pages of one instant hides nothing, as %s pages", async (_, server) => {
+  const { ehr, run, stored } = polling({}, server);
+  const lastUpdated = "2026-12-01T10:00:00.123Z";
+  for (const i of range(8)) ehr.put("Encounter", `e${i}`, {}, { lastUpdated });
+  let pages = 0;
+  run.onReceive = () => {
+    if (pages++ === 1) ehr.put("Encounter", "e0", { status: "finished" });
+  };
+  await run.poll();
+  await run.poll();
+  expect(stored().toSorted()).toEqual([...encounters(range(8)), "Encounter/e0 v2"].toSorted());
+});
+
 test("after a page within one instant it searches by time again, so a resource updated later on hides nothing either", async () => {
   const { ehr, run, stored } = polling();
   const lastUpdated = "2026-12-01T09:00:00.000Z";
@@ -227,11 +240,11 @@ test("an included resource newer than the ones that match does not move the plac
 });
 
 test("every parameter of a search reaches the server as written, and 100 resources a page are asked for when it says nothing", async () => {
-  const { ehr, run, stored } = polling({ searches: ["Encounter?status=finished&_include=Encounter:subject&_include=Encounter:participant"] });
+  const { ehr, run, stored } = polling({ searches: ["Encounter?status=finished&_include=Encounter:subject&_include:iterate=Patient:organization"] });
   ehr.put("Encounter", "e0", { status: "planned" });
   ehr.put("Encounter", "e1", { status: "finished" });
   await run.poll();
-  expect(ehr.requests).toEqual(["Encounter?status=finished&_include=Encounter:subject&_include=Encounter:participant&_sort=_lastUpdated,_id&_count=100"]);
+  expect(ehr.requests).toEqual(["Encounter?status=finished&_include=Encounter:subject&_include:iterate=Patient:organization&_sort=_lastUpdated,_id&_count=100"]);
   expect(stored()).toEqual(["Encounter/e1 v1"]);
 });
 

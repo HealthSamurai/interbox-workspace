@@ -15,23 +15,35 @@ export interface FhirServerOptions {
   readonly maxCount?: number;
   /** The server ignores `_id`, as a server may ignore a parameter. */
   readonly ignoresId?: boolean;
+  /** Pages after the first hold what the first page's search found, as HAPI's do. Without it they are offsets over the live data, as Aidbox's are, so a write between two pages moves the rest. */
+  readonly snapshotPaging?: boolean;
+  /** The server answers 400 to a parameter it does not know, as HAPI does. Without it, 404, as Aidbox does. */
+  readonly rejectsUnknown?: boolean;
 }
 
 export const SERVER_START = Date.parse("2026-12-01T10:00:00Z");
 
 export const BASE = "https://ehr.example.com/fhir/";
 
-/** The fields of the search parameters an `_include` names, where the two differ. */
-const FIELDS: Readonly<Record<string, string>> = { organization: "managingOrganization" };
+/** The `_include`s the server knows, each with the field it follows. It refuses others with a 400, as HAPI and Aidbox refuse one that names a field instead of a search parameter. */
+const INCLUDES: ReadonlyMap<string, string> = new Map([
+  ["Encounter:subject", "subject"],
+  ["Patient:organization", "managingOrganization"],
+]);
 
 interface Paged {
   readonly search: string;
   readonly offset: number;
+  readonly keys?: readonly string[];
+}
+
+/** Throws what a system's call throws when the server answers 400. */
+function rejected(reason: string): never {
+  throw Object.assign(new Error(`400: ${reason}`), { kind: "system/fhir_rejected" });
 }
 
 /**
- * A FHIR server in memory. It pages by offset over the live data, as Aidbox does, so a write between two pages moves the rest. HAPI pages over what its first page found.
- * `_include=Encounter:subject` follows the `subject` field, and `:iterate` goes on from the resources already included.
+ * A FHIR server in memory. `_include:iterate` goes on from the resources already included.
  * fhir-server.contract.test.ts checks what it claims about Aidbox and HAPI against them.
  */
 export class FhirServer {
@@ -75,21 +87,39 @@ export class FhirServer {
     const url = new URL(path.replace(/^\/+/, ""), BASE);
     if (!url.href.startsWith(BASE)) throw new Error(`refused: the path must stay under ${BASE}, and resolved to ${url.href}`);
     const token = url.searchParams.get("_page");
-    const { search, offset } = token === null ? { search: url.href.slice(BASE.length), offset: 0 } : this.#paged[Number(token)]!;
-    return this.#search(search, offset);
+    const { search, offset, keys } = token === null ? { search: url.href.slice(BASE.length), offset: 0 } : this.#paged[Number(token)]!;
+    return this.#search(search, offset, keys);
   }
 
-  #search(search: string, offset: number): Bundle | undefined {
-    const { ignoresSort = false, claimsSort = !ignoresSort, withoutModes = false, nextKeepsSearch = false, maxCount = Infinity, ignoresId = false } = this.options;
+  #search(search: string, offset: number, keys?: readonly string[]): Bundle | undefined {
+    const { claimsSort = !this.options.ignoresSort, withoutModes = false, nextKeepsSearch = false, maxCount = Infinity, snapshotPaging = false, rejectsUnknown = false } = this.options;
     const { pathname, searchParams: params } = new URL(search, BASE);
     const type = pathname.split("/").at(-1)!;
     this.requests.push(`${decodeURIComponent(search)}${offset === 0 ? "" : ` from ${offset}`}`);
     const kind = this.#faults.get(type);
     if (kind !== undefined) throw Object.assign(new Error(`${type} is down`), { kind });
-    if (params.has("unknown")) return undefined;
+    if (params.has("unknown")) return rejectsUnknown ? rejected("unknown parameter") : undefined;
+    const include = [...params.getAll("_include"), ...params.getAll("_include:iterate")].find((each) => !INCLUDES.has(each));
+    if (include !== undefined) rejected(`unknown _include ${include}`);
 
+    const found = keys?.map((key) => this.#resources.get(key)!) ?? this.#found(type, params);
+    const end = offset + Math.min(Number(params.get("_count") ?? 20), maxCount);
+    const matches = found.slice(offset, end);
+    const entry = (mode: "match" | "include") => (resource: Resource): BundleEntry => ({ resource: this.#shown(resource), ...(withoutModes ? {} : { search: { mode } }) });
+    const self = offset > 0 ? "?_page=0" : claimsSort ? search : type;
+    const next = `${nextKeepsSearch ? search + "&" : "?"}_page=${this.#paged.push({ search, offset: end, ...(snapshotPaging && { keys: found.map(({ resourceType, id }) => `${resourceType}/${id}`) }) }) - 1}`;
+    return {
+      resourceType: "Bundle",
+      type: "searchset",
+      link: [{ relation: "self", url: BASE + self }, ...(end < found.length ? [{ relation: "next", url: nextKeepsSearch ? BASE + next : BASE.slice(0, -1) + next }] : [])],
+      entry: [...matches.map(entry("match")), ...this.#included(matches, params).map(entry("include")), { resource: { resourceType: "OperationOutcome" }, search: { mode: "outcome" } }],
+    };
+  }
+
+  #found(type: string, params: URLSearchParams): Resource[] {
+    const { ignoresSort = false, ignoresId = false } = this.options;
     const bounds = params.getAll("_lastUpdated");
-    if (bounds.filter((bound) => bound.startsWith("ge")).length > 1) throw new Error("400: two lower bounds");
+    if (bounds.filter((bound) => bound.startsWith("ge")).length > 1) rejected("two lower bounds");
     const found = [...this.#resources.values()]
       .filter(({ resourceType }) => resourceType === type)
       .filter((resource) => !params.has("status") || (resource as { status?: string }).status === params.get("status"))
@@ -99,26 +129,15 @@ export class FhirServer {
         return bound.startsWith("ge") ? behind >= 0 : behind < 0;
       }));
     if (!ignoresSort) found.sort((a, b) => Date.parse(a.meta!.lastUpdated!) - Date.parse(b.meta!.lastUpdated!) || a.id!.localeCompare(b.id!));
-
-    const end = offset + Math.min(Number(params.get("_count") ?? 20), maxCount);
-    const matches = found.slice(offset, end);
-    const entry = (mode: "match" | "include") => (resource: Resource): BundleEntry => ({ resource: this.#shown(resource), ...(withoutModes ? {} : { search: { mode } }) });
-    const self = offset > 0 ? "?_page=0" : claimsSort ? search : type;
-    const next = `${nextKeepsSearch ? search + "&" : "?"}_page=${this.#paged.push({ search, offset: end }) - 1}`;
-    return {
-      resourceType: "Bundle",
-      type: "searchset",
-      link: [{ relation: "self", url: BASE + self }, ...(end < found.length ? [{ relation: "next", url: nextKeepsSearch ? BASE + next : BASE.slice(0, -1) + next }] : [])],
-      entry: [...matches.map(entry("match")), ...this.#included(matches, params).map(entry("include")), { resource: { resourceType: "OperationOutcome" }, search: { mode: "outcome" } }],
-    };
+    return found;
   }
 
   #included(matches: readonly Resource[], params: URLSearchParams): Resource[] {
     const follow = (from: readonly Resource[], includes: readonly string[]): Resource[] =>
       includes.flatMap((include) => {
-        const [type, param] = include.split(":") as [string, string];
+        const type = include.slice(0, include.indexOf(":"));
         return from.filter(({ resourceType }) => resourceType === type).flatMap((resource) => {
-          const { reference } = (resource as unknown as Record<string, { reference?: string }>)[FIELDS[param] ?? param] ?? {};
+          const { reference } = (resource as unknown as Record<string, { reference?: string }>)[INCLUDES.get(include)!] ?? {};
           return this.#resources.get(reference ?? "") ?? [];
         });
       });
