@@ -255,9 +255,11 @@ login and single sign-on.
 
 ## Configure the dashboard assistant
 
-The dashboard's assistant is a Claude Code agent that the workspace service runs
-in its container. That container has no `~/.claude` of its own, so you hand it
-credentials through `.env`. The assistant is optional. With all three settings
+The dashboard's assistant is a Claude Code agent that runs in the `assistant`
+container, beside the workspace service. It needs engine 2.9.0 or later in
+`INTERBOX_VERSION`. The agent can read that container's environment, so Compose
+gives it only the Claude credentials from `.env`, and none of the database,
+Aidbox or license settings. The assistant is optional. With all three settings
 below cleared, the dashboard still works, and the assistant shows a "no
 credentials" banner instead of answering.
 
