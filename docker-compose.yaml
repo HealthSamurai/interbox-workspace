@@ -6,6 +6,9 @@
 #   workspace  the same image as the workspace service. Mounts this repo at
 #              /workspace (file:///workspace) and publishes a new build whenever
 #              a file changes, so edits hot-reload into the running pipeline.
+#   assistant  the same image again, running the dashboard assistant's agent.
+#              It shares the workspace service's network and checkout, and gets
+#              only the Claude credentials, not the database or Aidbox secrets.
 #   pg         one stock Postgres 18 cluster, shared. Interbox and Aidbox each own
 #              a database in it (interbox, aidbox) and create it on first boot.
 #   aidbox     the FHIR server the pipeline's sender targets.
@@ -137,9 +140,9 @@ services:
     # The workspace service: the same image, started with the `workspace`
     # command. It holds this checkout, bundles it, checks the bundle and
     # publishes it to Postgres whenever a file changes, and the interbox service
-    # loads it from there when Postgres announces it. It also runs the dashboard
-    # assistant and workspace actions. Nothing reaches it from your host: the
-    # interbox service forwards to it.
+    # loads it from there when Postgres announces it. It also runs the workspace
+    # actions. Nothing reaches it from your host: the interbox service forwards
+    # to it.
     image: ${INTERBOX_REGISTRY:-healthsamurai}/interbox:${INTERBOX_VERSION:-edge}
     command: workspace
     # The image runs as non-root (uid 1000). For local dev we mount this checkout at
@@ -154,9 +157,30 @@ services:
         condition: service_healthy
     environment:
       <<: *interbox-env
-      # Dashboard assistant (Claude Code over ACP) auth. Pick one; with all three
-      # blank the dashboard still works and the assistant can't answer. The container
-      # has no ~/.claude of its own, so hand it credentials one of three ways:
+    volumes:
+      - .:/workspace
+      # Keep the container's (linux) workspace deps in a volume, so they and the
+      # host's node_modules on the bind mount don't overwrite each other.
+      - workspace-node-modules:/workspace/node_modules
+
+  assistant:
+    # The dashboard assistant (Claude Code over ACP): the same image, started
+    # with the `assistant` command. The workspace service starts one agent here
+    # per conversation, over this shared network on 127.0.0.1:3010. The agent
+    # can read this container's whole environment, so it gets only the Claude
+    # credentials below and none of the settings above.
+    image: ${INTERBOX_REGISTRY:-healthsamurai}/interbox:${INTERBOX_VERSION:-edge}
+    command: assistant
+    # Root for the same reason as the workspace service: the bind mount is
+    # root-owned on the host side.
+    user: "0:0"
+    network_mode: service:workspace
+    environment:
+      # The agent's CLI calls the workspace service's API on the shared loopback.
+      INTERBOX_API_URL: http://127.0.0.1:3001
+      # Assistant auth. Pick one; with all three blank the dashboard still works
+      # and the assistant can't answer. The container has no ~/.claude of its own,
+      # so hand it credentials one of three ways:
       #   1. CLAUDE_CODE_OAUTH_TOKEN bills your Claude Code subscription, not
       #      per-token API usage. On a host with Claude Code and a Pro or Max plan,
       #      run `claude setup-token` and set it in .env. Works on every host OS.
@@ -165,9 +189,10 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
+      # The workspace service sends /workspace as the agent's working directory,
+      # so the agent sees the same checkout and dependencies. Read-write, so
+      # INTERBOX_WORKSPACE_ACCESS=apply lets the agent edit it.
       - .:/workspace
-      # Keep the container's (linux) workspace deps in a volume, so they and the
-      # host's node_modules on the bind mount don't overwrite each other.
       - workspace-node-modules:/workspace/node_modules
       # Assistant auth option 3 (dev only, Linux and Windows hosts) reuses your host
       # Claude Code login instead of minting a token. CLAUDE_CONFIG_DIR points at the
@@ -229,6 +254,6 @@ services:
 volumes:
   pg-data:
   workspace-node-modules:
-  # Default target for the assistant's /home/bun/.claude when CLAUDE_CONFIG_DIR is unset:
+  # Default target for the assistant container's /home/bun/.claude when CLAUDE_CONFIG_DIR is unset:
   # an empty managed volume, so no host login is exposed unless you opt in via .env.
   claude-login:
