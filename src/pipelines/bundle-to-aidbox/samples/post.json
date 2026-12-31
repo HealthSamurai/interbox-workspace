@@ -1,0 +1,81 @@
+{
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:3f1c9a52-6d0e-4b7a-9a43-0c5f1e7d2b10",
+      "resource": {
+        "resourceType": "Patient",
+        "identifier": [
+          {
+            "system": "http://hospital.example.com/mrn",
+            "value": "SAMPLE-2"
+          }
+        ],
+        "name": [
+          {
+            "family": "Postsample",
+            "given": [
+              "Test"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1980-01-01"
+      },
+      "request": {
+        "method": "POST",
+        "url": "Patient",
+        "ifNoneExist": "identifier=http://hospital.example.com/mrn|SAMPLE-2"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:8b2d4c16-1f3a-4e59-b0c8-7a9e6d5f4c21",
+      "resource": {
+        "resourceType": "Encounter",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB"
+        },
+        "subject": {
+          "reference": "urn:uuid:3f1c9a52-6d0e-4b7a-9a43-0c5f1e7d2b10"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "url": "Encounter"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:c47e0f38-5a2b-4d91-8e6f-1b3a9c8d7e32",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2345-7",
+              "display": "Glucose"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "urn:uuid:3f1c9a52-6d0e-4b7a-9a43-0c5f1e7d2b10"
+        },
+        "encounter": {
+          "reference": "urn:uuid:8b2d4c16-1f3a-4e59-b0c8-7a9e6d5f4c21"
+        },
+        "valueQuantity": {
+          "value": 95,
+          "unit": "mg/dL"
+        }
+      },
+      "request": {
+        "method": "POST",
+        "url": "Observation"
+      }
+    }
+  ]
+}

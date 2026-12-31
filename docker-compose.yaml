@@ -79,6 +79,8 @@ x-interbox-env: &interbox-env
   AIDBOX_CLIENT_SECRET: ${AIDBOX_CLIENT_SECRET:-secret}
   # What a request to the ccda-to-fhir webhook carries in the x-interbox-secret header.
   CCDA_WEBHOOK_SECRET: ${CCDA_WEBHOOK_SECRET:-secret}
+  # The same for the bundle-to-aidbox example, once src/pipelines/index.ts imports it.
+  BUNDLE_WEBHOOK_SECRET: ${BUNDLE_WEBHOOK_SECRET:-secret}
   # The FHIR server the fhir-to-aidbox example polls, once src/pipelines/index.ts imports it.
   EHR_FHIR_URL: ${EHR_FHIR_URL:-}
   EHR_USER: ${EHR_USER:-}
@@ -131,7 +133,7 @@ services:
     ports:
       - "3001:3001" # dashboard + API (same origin)
       - "2575:2575" # MLLP ingest
-      - "3002:3002" # webhooks: POST a C-CDA document to /ccda-to-fhir
+      - "3002:3002" # webhooks: POST a C-CDA document to /ccda-to-fhir, a FHIR Bundle to /bundle-to-aidbox
     environment:
       <<: *interbox-env
       INTERBOX_WORKSPACE_SERVICE_URL: http://workspace:3001
