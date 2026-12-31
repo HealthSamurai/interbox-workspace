@@ -10,12 +10,14 @@ A workspace for [Interbox](https://www.health-samurai.io/interbox), an extensibl
 integration engine. A workspace holds the pipelines Interbox runs, written in
 TypeScript. Fork this repo, adjust the pipelines for your own data, and deploy.
 
-It comes with three pipelines:
+It comes with four pipelines:
 
 - `hl7-to-aidbox` takes HL7v2 over MLLP and writes it to Aidbox as FHIR.
 - `ccda-to-fhir` takes C-CDA documents on a webhook and writes them to Aidbox as FHIR.
 - `fhir-to-aidbox` polls a FHIR server and copies Encounters, with what they
   reference, to Aidbox. It is an example and is off by default.
+- `bundle-to-aidbox` takes FHIR transaction Bundles on a webhook and writes each to
+  Aidbox in one transaction. It is an example and is off by default.
 
 ## Quick start
 
@@ -205,6 +207,98 @@ pollSource<Result, string>({
   },
 });
 ```
+
+## Write FHIR Bundles in one transaction
+
+`src/pipelines/bundle-to-aidbox/index.ts` is an example that takes FHIR Bundles of
+type `transaction` on a webhook and sends each to Aidbox as one transaction, so
+Aidbox stores all of a Bundle or none of it. The `aidbox()` sender of the other
+pipelines sends resources one by one: when Aidbox refuses one, the rest of the
+message is stored without it. This example has a sender of its own instead,
+`aidboxTransactions` in `src/senders/aidbox-transactions.ts`.
+
+It is off by default. To turn it on, uncomment its import in
+`src/pipelines/index.ts`. With the stack up, send it a sample:
+
+```bash
+curl -X POST -H 'Content-Type: application/fhir+json' -H 'x-interbox-secret: secret' --data-binary @src/pipelines/bundle-to-aidbox/samples/put.json http://localhost:3002/bundle-to-aidbox
+```
+
+`secret` is the dev stack's `BUNDLE_WEBHOOK_SECRET`. A deployment that turns the
+example on needs this variable. The samples are in
+`src/pipelines/bundle-to-aidbox/samples/`:
+
+| Sample | What it shows |
+| --- | --- |
+| `put.json` | `PUT` entries with ids of the sending system, which reference each other by `Type/id` |
+| `post.json` | `POST` entries without ids, which reference each other by `fullUrl`; the Patient is created only when no patient has its identifier (`ifNoneExist`) |
+| `invalid.json` | one invalid Observation: nothing is stored, and the unit ends at `error` with what Aidbox said about it |
+
+The webhook answers `200` once the message is stored as it came, before anything
+checks it. So a message that is not a transaction Bundle ends at `error` in the
+dashboard, and the sending system does not hear of it.
+
+### Sending a Bundle again
+
+When Aidbox stores a Bundle and its answer is lost, Interbox sends the Bundle
+again. That must not create anything twice, so `transactionOf` in `bundle.ts`
+checks each entry:
+
+| Entry | What is sent |
+| --- | --- |
+| `PUT`, `DELETE`, and `POST` with `ifNoneExist` | the entry as it is |
+| `POST` without `ifNoneExist` | a `PUT` with the id `<message hash>-<entry number>` |
+| `PATCH`, `GET`, or a `POST` of an operation | nothing: the unit ends at `error` |
+| any entry with `ifMatch` or `ifNoneMatch` | nothing: the unit ends at `error`, because the condition no longer holds once the Bundle is stored |
+
+The same message sent twice, to the byte, writes the same resources. An id that a
+`POST` entry carries is not used, as FHIR says, so other entries must reference it
+by its `fullUrl`, a `urn:uuid:`. A sending system that sends a changed resource
+again as a plain `POST` creates a second one; it should use `PUT` or `ifNoneExist`.
+
+### The order of Bundles
+
+Bundles with one key go out one at a time, in the order they came, and up to 8
+with different keys at once. The key is the patient: the Bundle's Patient entry,
+or else the first patient its resources reference. Know its limits:
+
+- A Bundle with several patients is ordered by one of them only.
+- One patient must be named the same way in every Bundle. `Patient/1` and
+  `Patient?identifier=…` are two keys, and so are two Bundles that each create
+  their patient with a plain `POST`.
+- Resources that several patients share, such as an Organization, have no order.
+  If their versions differ, an older one can be written last.
+- A Retry in the dashboard sends the Bundle as it was. Retry an old Bundle after a
+  newer one was sent, and the old values overwrite the new ones. No key prevents
+  this.
+- When Aidbox does not answer in 30 seconds, the sender sends the Bundle again, but
+  Aidbox can still be working on the first request. If that one ends after a newer
+  Bundle was stored, the old values overwrite the new ones. This is unlikely, and
+  no key prevents it either.
+
+To keep one order across all Bundles, give them one key in the pipeline:
+`.withMeta(() => ({ key: "all" }))`. Then they go out one at a time, which is
+slower, and while one is tried again, all the others wait behind it.
+
+### When Aidbox does not take a Bundle
+
+| What happened | What the sender does |
+| --- | --- |
+| Aidbox refuses the Bundle: an invalid resource, a reference to what it does not have, no access | ends the unit at `error` with Aidbox's message, and goes on with the next Bundle |
+| Aidbox is down | waits without a limit, trying every 30 seconds |
+| Aidbox is up but fails or does not answer in 30 seconds | tries 10 times, 30 seconds apart, then ends the unit at `error` |
+| The Bundle lost to another transaction at the same time | sends it again at once, alone; if it loses again, counts it as one of the 10 tries |
+
+Bundles with `ifNoneExist` lose to each other often, even when they share nothing,
+because Aidbox runs them with stricter isolation. They are delivered all the same,
+only slower.
+
+What `aidbox()` does and this sender does not:
+
+- It does not skip a resource Aidbox already has. Every Bundle is sent whole.
+- It does not guard versions or apply write policies.
+- It does not wait for a missing reference. The Bundle must hold what it
+  references, or Aidbox must have it already.
 
 ## Edit pipelines from the dashboard
 
@@ -403,6 +497,11 @@ dashboard API at `INTERBOX_PUBLIC_URL`. Only those Aidbox credentials and
 `E2E_MLLP_HOST`, `E2E_MLLP_PORT` and `E2E_AIDBOX_URL` point it elsewhere, and
 `E2E_TIMEOUT_MS` (90 seconds by default) is how long each check waits for its
 result.
+
+`bun run e2e:bundles` does the same for the
+[`bundle-to-aidbox`](#write-fhir-bundles-in-one-transaction) example, once it is on.
+It posts to `http://localhost:3002`, or `E2E_WEBHOOK_URL`, and stops the stack's
+Aidbox for about half a minute to check that a Bundle sent meanwhile arrives.
 
 `bun run fhir-contract` checks the `fhirSource` tests' in-memory FHIR server against
 HAPI at `FHIR_CONTRACT_HAPI_URL` and Aidbox at `FHIR_CONTRACT_AIDBOX_URL`, and skips

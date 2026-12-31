@@ -1,0 +1,80 @@
+{
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "sample-invalid",
+        "identifier": [
+          {
+            "system": "http://hospital.example.com/mrn",
+            "value": "SAMPLE-3"
+          }
+        ],
+        "name": [
+          {
+            "family": "Invalidsample",
+            "given": [
+              "Test"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1980-01-01"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/sample-invalid"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "sample-invalid-visit",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB"
+        },
+        "subject": {
+          "reference": "Patient/sample-invalid"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/sample-invalid-visit"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "sample-invalid-glucose",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2345-7",
+              "display": "Glucose"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/sample-invalid"
+        },
+        "encounter": {
+          "reference": "Encounter/sample-invalid-visit"
+        },
+        "valueQuantity": {
+          "value": "ninety-five",
+          "unit": "mg/dL"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Observation/sample-invalid-glucose"
+      }
+    }
+  ]
+}
